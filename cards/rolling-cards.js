@@ -12,8 +12,8 @@ var CRUISE_MS=0;   // 巡航时最小帧间隔（0=不限帧）
 var FLUSH_MS=250;   // 行情文字最多每 250ms 写一次 DOM
 /* ================================= */
 
-var CATALOG=window.V9_INSTRUMENT_CATALOG;
-if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V11 instrument catalog unavailable");
+var CATALOG=window.V13_INSTRUMENT_CATALOG;
+if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V13 instrument catalog unavailable");
 
 /* 性能 CSS：独立图层 + 隔离布局（不用 paint 包含，避免裁掉发光/阴影） */
 var perfCss=document.createElement("style");
