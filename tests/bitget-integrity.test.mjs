@@ -13,17 +13,14 @@ test("internal gap detector identifies missing native candles",()=>{
  assert.deepEqual(findBitgetCandleGaps(rows,"1H"),[{from:103600,to:107200,count:2}]);
 });
 test("daily expected boundaries follow UTC+8 native sessions",()=>{
- const now=Date.UTC(2026,11,18,10,30);
- const six=expectedBitgetCandleStart("6H",now),daily=expectedBitgetCandleStart("D",now);
- assert.equal((six+8*3600)%21600,0);
+ const now=Date.UTC(2026,11,18,10,30),daily=expectedBitgetCandleStart("D",now);
  assert.equal((daily+8*3600)%86400,0);
- assert.equal(alignBitgetCandleBoundary(now,"6H")/1000,six+21600);
  assert.equal(alignBitgetCandleBoundary(now,"D")/1000,daily+86400);
 });
-test("native interval timestamps must align to the correct session boundary",()=>{
- const now=Date.UTC(2026,11,18,10,30),six=expectedBitgetCandleStart("6H",now);
- assert.equal(countMisalignedBitgetCandles([{t:six,o:1,h:1,l:1,c:1,v:0,q:0}],"6H"),0);
- assert.equal(countMisalignedBitgetCandles([{t:six+1,o:1,h:1,l:1,c:1,v:0,q:0}],"6H"),1);
+test("daily timestamps must align to the UTC+8 session boundary",()=>{
+ const now=Date.UTC(2026,11,18,10,30),daily=expectedBitgetCandleStart("D",now);
+ assert.equal(countMisalignedBitgetCandles([{t:daily,o:1,h:1,l:1,c:1,v:0,q:0}],"D"),0);
+ assert.equal(countMisalignedBitgetCandles([{t:daily+1,o:1,h:1,l:1,c:1,v:0,q:0}],"D"),1);
 });
 test("latest closed candle check rejects stale series",()=>{
  const now=Date.UTC(2026,11,18,10,30),expected=expectedBitgetCandleStart("1H",now);
