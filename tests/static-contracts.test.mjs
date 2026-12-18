@@ -8,11 +8,11 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const read=async p=>readFile(path.join(root,p),"utf8");
 const controller=await read("kline/bitget-kline-controller.js");
 const ws=await read("kline/bitget-websocket-subscriptions.js");
-const runtime=await read("modules/v12-runtime.js");
+const runtime=await read("modules/v13-runtime.js");
 const wheel=await read("modules/timeframe-switch/index.html");
 const index=await read("index.html");
 test("all JavaScript modules parse",async()=>{
- const files=["modules/v12-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","modules/shared/config.js","modules/shared/universe-v9.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
+ const files=["modules/v13-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","modules/shared/config.js","modules/shared/universe-v9.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
  for(const file of files){const result=spawnSync(process.execPath,["--check",path.join(root,file)],{encoding:"utf8"});assert.equal(result.status,0,file+": "+result.stderr);}
 });
 test("embedded timeframe script parses",()=>{
@@ -31,8 +31,8 @@ test("timeframe-only runtime transition verifies selection and restores the prev
  assert.ok(branch[0].includes("timeframe=previousState.timeframe"));
  assert.ok(branch[0].includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
 });
-test("V12 restores the V11 modular UI shell",async()=>{
- for(const token of ['id="kline-host"','id="logo-frame"','id="timeframe-frame"','id="rolling-cards-frame"','modules/v12-runtime.js','app-update.js'])assert.ok(index.includes(token));
+test("V13 restores the V11 modular UI shell",async()=>{
+ for(const token of ['id="kline-host"','id="logo-frame"','id="timeframe-frame"','id="rolling-cards-frame"','modules/v13-runtime.js','app-update.js'])assert.ok(index.includes(token));
  for(const file of ["cards/rolling-cards.js","cards/rolling-cards.css","modules/logo/logo.js","modules/drawing-tools/v9-drawing-tools.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","assets/css/full-screen-dynamic.css"])await access(path.join(root,file));
  assert.ok(runtime.indexOf("await selectSymbol(sessionQueue[logoIndex].symbol)")<runtime.indexOf("let supported=INSTRUMENTS"));
 });
@@ -48,7 +48,7 @@ test("only the four native Bitget timeframes are configured",()=>{
  assert.ok(!wheel.includes("'2H'")&&!wheel.includes("'8H'"));
  assert.ok(ws.includes('"1H":"1H","4H":"4H","6H":"6H","D":"1D"'));
 });
-test("V12 data path is Bitget-only and contains no synthetic timeframe engine",()=>{
+test("V13 data path is Bitget-only and contains no synthetic timeframe engine",()=>{
  const source=(controller+ws+runtime).toLowerCase();
  for(const token of ["gateio","gate.io","creategate","gatecontract","aggregatecandles","synthesize","resample"])assert.ok(!source.includes(token));
 });
@@ -69,7 +69,7 @@ test("cache/time integrity requires internal continuity and latest closed candle
  assert.ok(controller.includes('complete:false,integrityPending:true'));
 });
 test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
- assert.ok(controller.includes('indexedDB.open("vegas-v12-bitget-cache",2)'));
+ assert.ok(controller.includes('indexedDB.open("vegas-v13-bitget-cache",2)'));
  assert.ok(controller.includes('createObjectStore("candles"'));
  assert.ok(controller.includes('createObjectStore("meta"'));
  assert.ok(controller.includes('createObjectStore("ema"'));
@@ -122,7 +122,7 @@ test("partial ticker subscription failures do not close the entire WebSocket",()
  assert.ok(!ws.includes('socket?.close(4002,"subscription ack timeout")'));
 });
 test("ticker path logs first valid snapshot and verifies card update API",()=>{
- assert.ok(runtime.includes("[V12 Bitget ticker first]"));
+ assert.ok(runtime.includes("[V13 Bitget ticker first]"));
  assert.ok(runtime.includes('typeof window.updateQuotes!=="function"'));
 });
 
@@ -138,14 +138,14 @@ test("repair failures use bounded backoff and block unsafe app reloads",()=>{
  assert.ok(controller.includes("retryTimers.size>0"));
  assert.ok(controller.includes("backfillRetryPending:retryTimers.size>0"));
 });
-test("V12 preserves V11 drawing and viewport isolation",async()=>{
- assert.ok((await read("modules/drawing-tools/v9-drawing-tools.js")).includes("vegas-v12-drawings:"));
- assert.ok((await read("kline/v9-viewport-state.js")).includes("vegas-v12-kline-viewport-v1"));
+test("V13 preserves V11 drawing and viewport isolation",async()=>{
+ assert.ok((await read("modules/drawing-tools/v9-drawing-tools.js")).includes("vegas-v13-drawings:"));
+ assert.ok((await read("kline/v9-viewport-state.js")).includes("vegas-v13-kline-viewport-v1"));
 });
-test("V12 app update and service worker use isolated release/cache namespaces",async()=>{
+test("V13 app update and service worker use isolated release/cache namespaces",async()=>{
  const updater=await read("app-update.js"),worker=await read("service-worker.js"),version=JSON.parse(await read("version.json"));
- assert.ok(updater.includes("vegas-v12-update-reload:"));
- assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v12-static-"));assert.equal(version.version,"v12-bitget-20261218-03");
+ assert.ok(updater.includes("vegas-v13-update-reload:"));
+ assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v13-static-"));assert.equal(version.version,"v13-bitget-20261218-03");
 });
 test("CI does not deploy automatically",async()=>{
  const workflow=await read(".github/workflows/ci.yml");
