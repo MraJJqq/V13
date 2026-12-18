@@ -135,7 +135,7 @@ test("partial ticker subscription failures trigger isolated ticker recovery",()=
  assert.ok(!ws.includes('socket?.close(4002,"subscription ack timeout")'));
 });
 test("ticker quote publisher validates the card update API",()=>{
- assert.ok(runtime.includes("function publishCardQuote(contract,row)"));
+ assert.ok(runtime.includes("function publishCardQuote(contract,row,source="));
  assert.ok(runtime.includes('typeof window.updateQuotes!=="function"'));
 });
 
