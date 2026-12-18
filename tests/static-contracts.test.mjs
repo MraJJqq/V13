@@ -12,7 +12,7 @@ const runtime=await read("modules/v13-runtime.js");
 const wheel=await read("modules/timeframe-switch/index.html");
 const index=await read("index.html");
 test("all JavaScript modules parse",async()=>{
- const files=["modules/v13-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","modules/shared/config.js","modules/shared/universe-v9.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
+ const files=["modules/v13-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","modules/shared/config.js","modules/shared/universe-v13.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
  for(const file of files){const result=spawnSync(process.execPath,["--check",path.join(root,file)],{encoding:"utf8"});assert.equal(result.status,0,file+": "+result.stderr);}
 });
 test("embedded timeframe script parses",()=>{
