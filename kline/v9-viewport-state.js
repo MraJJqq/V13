@@ -1,4 +1,4 @@
-export const VIEWPORT_STORAGE_KEY="vegas-v12-kline-viewport-v1";
+export const VIEWPORT_STORAGE_KEY="vegas-v13-kline-viewport-v1";
 const LEGACY_STORAGE_KEY="vegas-v6-kline-viewport-v2",MIN_BAR_WIDTH=2,MAX_BAR_WIDTH=40;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 export function normalizeViewportState(value){if(!value||typeof value!=="object")return null;const barW=Number(value.barW),anchorTime=Number(value.anchorTime),anchorOffset=Number(value.anchorOffset??0);if(!Number.isFinite(barW)||!Number.isFinite(anchorTime)||anchorTime<=0||!Number.isFinite(anchorOffset))return null;return Object.freeze({version:2,barW:clamp(barW,MIN_BAR_WIDTH,MAX_BAR_WIDTH),anchorTime,anchorOffset:clamp(anchorOffset,0,10000),anchorAtLatest:value.anchorAtLatest===true})}
