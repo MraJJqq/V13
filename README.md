@@ -1,18 +1,27 @@
-# VEGAS V12 · Bitget
+# VEGAS V13 · Bitget
 
-V12 is an independent Bitget-native rebuild. V11 is not modified.
+V13 is an isolated deployment line created from the V12 Bitget-native baseline. V12 remains unchanged.
 
-## Scope
-- Bitget USDT-FUTURES market data only.
-- Native K-line intervals: 1H, 4H, 6H and 1D. No synthetic/aggregated intervals.
-- REST history bootstrap and repair, WebSocket live updates, IndexedDB persistence.
-- Cache-first display, timestamp-gap checks plus exchange-time freshness checks.
-- EMA periods 12/36/43/144/169/576/676 calculated locally from closed candles only.
+## Market contract
+- 11 configured instruments; contract availability is checked against Bitget USDT-FUTURES.
+- Native intervals only: 1H, 4H, 6H and 1D. No synthetic interval aggregation.
+- REST is used for history bootstrap and repair. WebSocket is used for live candles and ticker quotes.
+- IndexedDB, local storage, service-worker cache and drawing/viewport state use V13-only namespaces.
 
-## Run
-Serve this directory from a static HTTP server (IndexedDB and WebSocket require a secure context or localhost). Open `index.html`.
+## Runtime layers
+1. **Application coordinator** — modules/v13-runtime.js; owns app lifecycle, symbol/timeframe transitions and coordination.
+2. **Market transport** — kline/bitget-websocket-subscriptions.js; manages native subscriptions, ticker feed, acknowledgements, heartbeat and reconnect.
+3. **Series controller** — kline/bitget-kline-controller.js; owns REST history, IndexedDB, cache-first selection, integrity checks and repair retries.
+4. **Calculation** — kline/ema-engine.js; calculates EMA from closed candles; the controller owns EMA cache validation.
+5. **Rendering** — kline/v9-kline-view.js, kline/v9-vegas-ema.js; owns chart and overlay rendering independently of transport.
+6. **UI modules** — cards, Logo, timeframe wheel, drawing tools and responsive shell.
 
-## Validation
-Run `npm test` with Node.js 22+. Live contract availability and browser WebSocket behavior must be checked against Bitget; unsupported catalog instruments are explicitly reported and not silently substituted.
+The coordinator remains the main integration point; the data controller, transport, EMA calculation and chart rendering are separate modules. This V13 pass isolates storage/release namespaces and deployment without rewriting verified rendering behavior.
 
-V12 does not auto-deploy. No Pages deployment workflow is configured.
+## Run and validate
+- Serve index.html over localhost or HTTPS.
+- Node.js 22+: npm test.
+- GitHub Actions runs deterministic/static tests before publishing GitHub Pages.
+- Live Bitget contract availability, real browser rendering and long-running WebSocket recovery still require runtime observation; CI cannot prove exchange/network behavior.
+
+V13 has its own IndexedDB database (vegas-v13-bitget-cache), service-worker cache (vegas-v13-static-*), selected-timeframe keys and drawing/viewport keys.
