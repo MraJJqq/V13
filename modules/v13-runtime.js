@@ -41,9 +41,12 @@ const apiBase="https://api.bitget.com";
 const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
 controller=createBitgetKlineController({view,instruments:INSTRUMENTS,isHidden:hidden,onState:state=>{if(["repair-failed","selection-failed","realtime-gap-repair-failed"].includes(state.status))console.warn("[V13 Bitget]",state);}});
 function selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol);if(!item)return Promise.resolve(false);drawingTools.setSymbol(symbol);return controller.select(symbol,item.contract,timeframe);}
-function publishCardQuote(contract,row){
+const cardWsTickerAt=new Map();
+function publishCardQuote(contract,row,source="ws"){
  const item=INSTRUMENTS.find(value=>value.contract===contract),last=Number(row?.lastPr),rawOpen=Number(row?.open24h),open=Number.isFinite(rawOpen)&&rawOpen>0?rawOpen:undefined;
  if(!item||!(last>0)||!Number.isFinite(last))return false;
+ if(source==="ws")cardWsTickerAt.set(contract,Date.now());
+ else if(Date.now()-(cardWsTickerAt.get(contract)||0)<15000)return false;
  if(typeof window.updateQuotes!=="function"){console.error("[V13] window.updateQuotes is unavailable");return false;}
  window.updateQuotes([[item.index,last,open]]);return true;
 }
@@ -57,7 +60,7 @@ async function refreshCardQuote(item){
   if(!response.ok)throw new Error("Bitget ticker HTTP "+response.status);
   const json=await response.json();if(json.code!=="00000")throw new Error("Bitget ticker response "+json.code);
   const row=Array.isArray(json.data)?json.data[0]:json.data;
-  if(!publishCardQuote(item.contract,row))throw new Error("Bitget ticker payload invalid");
+  if(!publishCardQuote(item.contract,row,"rest"))throw new Error("Bitget ticker payload invalid");
  }catch(error){console.warn("[V13 card REST fallback]",item.contract,String(error))}
  finally{cardQuoteRequests.delete(item.contract)}
 }
@@ -68,7 +71,7 @@ async function refreshAllCardQuotes(){
   if(!response.ok)throw new Error("Bitget tickers HTTP "+response.status);
   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
   const rows=new Map(json.data.map(row=>[row.symbol,row]));
-  for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row)}
+  for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
  }catch(error){console.warn("[V13 card initial REST]",String(error))}
 }
 function startMarketSubscriptions(){
