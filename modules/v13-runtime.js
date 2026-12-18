@@ -10,7 +10,7 @@ import { createKlineRotationPause } from "./kline-rotation-pause.js";
 const lifecycle=createLifecycleScope();
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame"),logoFrame=document.getElementById("logo-frame"),timeframeFrame=document.getElementById("timeframe-frame"),klineHost=document.getElementById("kline-host");
 const STORAGE="vegas-v13-selected-timeframe",RANDOM_START="vegas-v13-last-random-start",TIMEFRAMES=["1H","4H","6H","D"];
-let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,activeUniverse=INSTRUMENTS,universeReady=false;
+let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[];
 const interactionLocks=new Set();
 let sessionQueue=[...createSessionQueue()],previous="";
 try{const saved=localStorage.getItem(STORAGE);if(TIMEFRAMES.includes(saved))timeframe=saved;previous=localStorage.getItem(RANDOM_START)||"";const first=sessionQueue.findIndex(item=>item.symbol!==previous);if(first>0)sessionQueue=[...sessionQueue.slice(first),...sessionQueue.slice(0,first)];else if(first<0&&sessionQueue.length>1)sessionQueue.push(sessionQueue.shift());localStorage.setItem(RANDOM_START,sessionQueue[0]?.symbol||"");}catch{}
@@ -41,6 +41,58 @@ const apiBase="https://api.bitget.com";
 const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
 controller=createBitgetKlineController({view,instruments:INSTRUMENTS,isHidden:hidden,onState:state=>{if(["repair-failed","selection-failed","realtime-gap-repair-failed"].includes(state.status))console.warn("[V13 Bitget]",state);}});
 function selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol);if(!item)return Promise.resolve(false);drawingTools.setSymbol(symbol);return controller.select(symbol,item.contract,timeframe);}
+function publishCardQuote(contract,row){
+ const item=INSTRUMENTS.find(value=>value.contract===contract),last=Number(row?.lastPr),rawOpen=Number(row?.open24h),open=Number.isFinite(rawOpen)&&rawOpen>0?rawOpen:undefined;
+ if(!item||!(last>0)||!Number.isFinite(last))return false;
+ if(typeof window.updateQuotes!=="function"){console.error("[V13] window.updateQuotes is unavailable");return false;}
+ window.updateQuotes([[item.index,last,open]]);return true;
+}
+const cardQuoteRequests=new Set();
+async function refreshCardQuote(item){
+ if(!item||hidden()||cardQuoteRequests.has(item.contract))return;
+ cardQuoteRequests.add(item.contract);
+ try{
+  const url=apiBase+"/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol="+encodeURIComponent(item.contract);
+  const response=await fetch(url,{cache:"no-store",headers:{Accept:"application/json"}});
+  if(!response.ok)throw new Error("Bitget ticker HTTP "+response.status);
+  const json=await response.json();if(json.code!=="00000")throw new Error("Bitget ticker response "+json.code);
+  const row=Array.isArray(json.data)?json.data[0]:json.data;
+  if(!publishCardQuote(item.contract,row))throw new Error("Bitget ticker payload invalid");
+ }catch(error){console.warn("[V13 card REST fallback]",item.contract,String(error))}
+ finally{cardQuoteRequests.delete(item.contract)}
+}
+async function refreshAllCardQuotes(){
+ if(hidden())return;
+ try{
+  const response=await fetch(apiBase+"/api/v2/mix/market/tickers?productType=USDT-FUTURES",{cache:"no-store",headers:{Accept:"application/json"}});
+  if(!response.ok)throw new Error("Bitget tickers HTTP "+response.status);
+  const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
+  const rows=new Map(json.data.map(row=>[row.symbol,row]));
+  for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row)}
+ }catch(error){console.warn("[V13 card initial REST]",String(error))}
+}
+function startMarketSubscriptions(){
+ if(subscriptionManager)return;
+ subscriptionManager=createBitgetWebSocketSubscriptions({
+  instruments:INSTRUMENTS,
+  onCandle:(contract,tf,rows,meta)=>{
+   if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
+   void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V13 Bitget realtime write]",error));
+  },
+  onTicker:(contract,row)=>publishCardQuote(contract,row),
+  onResync:()=>{if(controllerReady)void controller.repairUniverse({skipActive:false,instruments:activeUniverse})},
+  isHidden:hidden,
+  onState:state=>{
+   if(["subscribing","subscription-acknowledged","subscription-error","subscription-ack-timeout","socket-error","socket-closed","reconnect-scheduled","ticker-stale","ticker-recovered","ticker-resubscribe"].includes(state.status)){
+    const log=["subscription-error","subscription-ack-timeout","socket-error","socket-closed","ticker-stale"].includes(state.status)?"warn":"info";
+    console[log]("[V13 Bitget WS]",state);
+   }
+   if(state.status==="ticker-stale"){const item=INSTRUMENTS.find(value=>value.contract===state.contract);if(item)void refreshCardQuote(item)}
+  }
+ });
+ if(!hidden())subscriptionManager.start();
+ void refreshAllCardQuotes();
+}
 function clearRotationTimers(){if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}if(transitionTimer!==null){clearTimeout(transitionTimer);transitionTimer=null;}}
 function desiredTarget(){return queuedTarget||activeTarget||{symbolIndex:logoIndex,timeframe};}
 function beginTransition(target){
@@ -135,9 +187,12 @@ lifecycle.listen(window,"message",event=>{
  if(event.data?.type==="VEGAS_CARD_SELECT"&&typeof event.data.symbol==="string"){const index=sessionQueue.findIndex(item=>item.symbol===event.data.symbol);if(index>=0)transitionToIndex(index);}
 });
 async function boot(){
+ startMarketSubscriptions();
  try{
   await controller.initialize();
   if(!hidden())await selectSymbol(sessionQueue[logoIndex].symbol);
+  controllerReady=true;
+  for(const [contract,tf,rows,meta] of pendingRealtime.splice(0))void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V13 Bitget queued realtime write]",error));
   let supported=INSTRUMENTS;
   try{
    const response=await fetch(apiBase+"/api/v2/mix/market/contracts?productType=USDT-FUTURES",{cache:"no-store",headers:{Accept:"application/json"}});
@@ -156,9 +211,7 @@ async function boot(){
   const selectedIndex=sessionQueue.findIndex(item=>item.contract===controllerState().contract&&supported.some(x=>x.contract===item.contract));
   const initial=selectedIndex>=0?selectedIndex:sessionQueue.findIndex(item=>supported.some(x=>x.contract===item.contract));
   if(initial>=0){logoIndex=initial;const item=sessionQueue[initial];if(controllerState().contract!==item.contract){drawingTools.setSymbol(item.symbol);if(!hidden())await selectSymbol(item.symbol);}}
-  const tickerSeen=new Set();
-  subscriptionManager=createBitgetWebSocketSubscriptions({instruments:supported,onCandle:(contract,tf,rows,meta)=>void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V13 Bitget realtime write]",error)),onTicker:(contract,row)=>{const item=INSTRUMENTS.find(value=>value.contract===contract),last=Number(row?.lastPr),rawOpen=Number(row?.open24h),open=Number.isFinite(rawOpen)&&rawOpen>0?rawOpen:undefined;if(!item||!(last>0)||!Number.isFinite(last))return;if(!tickerSeen.has(contract)){tickerSeen.add(contract);console.info("[V13 Bitget ticker first]",contract,{last,open:open??null});}if(typeof window.updateQuotes!=="function"){if(!tickerSeen.has("card-update-api-missing")){tickerSeen.add("card-update-api-missing");console.error("[V13] window.updateQuotes is unavailable");}return;}window.updateQuotes([[item.index,last,open]]);},onResync:()=>void controller.repairUniverse({skipActive:false,instruments:activeUniverse}),isHidden:hidden,onState:state=>{if(["subscribing","subscription-acknowledged","subscription-error","subscription-ack-timeout","socket-error","socket-closed","reconnect-scheduled"].includes(state.status)){const log=["subscription-error","subscription-ack-timeout","socket-error","socket-closed"].includes(state.status)?"warn":"info";console[log]("[V13 Bitget WS]",state);}}});
-  if(!hidden()){subscriptionManager.start();void controller.repairUniverse({skipActive:true,instruments:activeUniverse});}
+  if(!hidden())void controller.repairUniverse({skipActive:true,instruments:activeUniverse});
   startSymbolRotation();sendLogoState();sendTimeframeState();
  }catch(error){
   universeReady=true;console.error("[V13 boot]",error);console.warn("V13 Bitget contract validation or startup failed; cached K-lines remain available.");
