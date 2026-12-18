@@ -72,7 +72,7 @@ test("selection commits cached K-lines and EMA without awaiting full backfill", 
 });
 
 test("timeframe-only switch skips full K-line fade while symbol switch retains it", async () => {
- const source=await readFile(new URL("../modules/v12-runtime.js",import.meta.url),"utf8");
+ const source=await readFile(new URL("../modules/v13-runtime.js",import.meta.url),"utf8");
  const transition=source.match(/function beginTransition\(target\)\{[\s\S]*?\n\}/);
  assert.ok(transition,"beginTransition must exist");
  assert.match(transition[0],/if\(!symbolChanged&&timeframeChanged\)/);
