@@ -1,13 +1,9 @@
-name: Deploy V12 to GitHub Pages
+name: Deploy V13 to GitHub Pages
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "tests/**"
-      - "V12-ARCHITECTURE.md"
-      - "README.md"
-  workflow_dispatch:
+      workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +11,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: v12-pages
+  group: v13-pages
   cancel-in-progress: true
 
 jobs:
@@ -39,10 +35,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload V12 static site
+      - name: Upload V13 static site
         uses: actions/upload-pages-artifact@v4
         with:
           path: .
-      - name: Deploy V12
+      - name: Deploy V13
         id: deployment
         uses: actions/deploy-pages@v4
