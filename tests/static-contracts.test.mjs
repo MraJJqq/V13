@@ -36,22 +36,24 @@ test("V13 restores the V11 modular UI shell",async()=>{
  for(const file of ["cards/rolling-cards.js","cards/rolling-cards.css","modules/logo/logo.js","modules/drawing-tools/v9-drawing-tools.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","assets/css/full-screen-dynamic.css"])await access(path.join(root,file));
  assert.ok(runtime.indexOf("await selectSymbol(sessionQueue[logoIndex].symbol)")<runtime.indexOf("let supported=INSTRUMENTS"));
 });
-test("four timeframe cards are evenly spaced across the original five-slot wheel span",()=>{
- assert.ok(wheel.includes("function wrap(p){return((p+2.5)%5+5)%5-2.5}"));
- assert.ok(wheel.includes("wrap((i-pos)*1.25)"));
- assert.ok(wheel.includes("var fade=ap<2?1:Math.max(0,1-(ap-2)/0.5);"));
- assert.ok(wheel.includes("height:calc(var(--ch)*6.4)"));
-});
-test("only the four native Bitget timeframes are configured",()=>{
- assert.ok(controller.includes('{"1H":3600,"4H":14400,"6H":21600,"D":86400}'));
- assert.ok(wheel.includes("RAW=['1H','4H','6H','D']"));
- assert.ok(!wheel.includes("'2H'")&&!wheel.includes("'8H'"));
- assert.ok(ws.includes('"1H":"1H","4H":"4H","6H":"6H","D":"1D"'));
-});
-test("V13 data path is Bitget-only and contains no synthetic timeframe engine",()=>{
- const source=(controller+ws+runtime).toLowerCase();
- for(const token of ["gateio","gate.io","creategate","gatecontract","aggregatecandles","synthesize","resample"])assert.ok(!source.includes(token));
-});
+test("five timeframe cards use the original wheel span",()=>{
+  assert.ok(wheel.includes("function wrap(p){return((p+2.5)%5+5)%5-2.5}"));
+  assert.ok(wheel.includes("wrap((i-pos)*1)"));
+  assert.ok(wheel.includes("RAW=['15m','30m','1H','4H','D']"));
+  assert.ok(wheel.includes("height:calc(var(--ch)*6.4)"));
+ });
+ test("V13 configures four native intraday Bitget periods and native UTC+8 daily candles",()=>{
+  assert.ok(controller.includes('{"15m":900,"30m":1800,"1H":3600,"4H":14400,"D":86400}'));
+  assert.ok(controller.includes('{"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"}'));
+  assert.ok(controller.includes('tf==="D"?28800:0'));
+  assert.ok(wheel.includes("RAW=['15m','30m','1H','4H','D']"));
+  assert.ok(ws.includes('"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"'));
+  assert.ok(runtime.includes('TIMEFRAMES=["15m","30m","1H","4H","D"]'));
+ });
+ test("V13 Bitget data path contains no derived 8H timeframe engine",()=>{
+  const source=(controller+ws+runtime).toLowerCase();
+  for(const token of ["gateio","gate.io","createbitget","aggregate8h","8h"])assert.ok(!source.includes(token));
+ });
 test("REST history uses native granularity, bounded pages and exhausts history",()=>{
  assert.ok(controller.includes('/api/v2/mix/market/history-candles'));
  assert.ok(controller.includes('const PAGE=200,WINDOW=90*86400000,MAX_PAGES=1000'));
