@@ -12,7 +12,7 @@ test("internal gap detector identifies missing native candles",()=>{
  const rows=[{t:100000,o:1,h:1,l:1,c:1,v:0,q:0},{t:100000+hour*3,o:1,h:1,l:1,c:1,v:0,q:0}];
  assert.deepEqual(findBitgetCandleGaps(rows,"1H"),[{from:103600,to:107200,count:2}]);
 });
-test("6H and daily expected boundaries follow UTC+8 native sessions",()=>{
+test("daily expected boundaries follow UTC+8 native sessions",()=>{
  const now=Date.UTC(2026,11,18,10,30);
  const six=expectedBitgetCandleStart("6H",now),daily=expectedBitgetCandleStart("D",now);
  assert.equal((six+8*3600)%21600,0);
