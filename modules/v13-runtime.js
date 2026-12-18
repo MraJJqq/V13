@@ -9,7 +9,7 @@ import { createKlineRotationPause } from "./kline-rotation-pause.js";
 
 const lifecycle=createLifecycleScope();
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame"),logoFrame=document.getElementById("logo-frame"),timeframeFrame=document.getElementById("timeframe-frame"),klineHost=document.getElementById("kline-host");
-const STORAGE="vegas-v13-selected-timeframe",RANDOM_START="vegas-v13-last-random-start",TIMEFRAMES=["1H","4H","6H","D"];
+const STORAGE="vegas-v13-selected-timeframe",RANDOM_START="vegas-v13-last-random-start",TIMEFRAMES=["15m","30m","1H","4H","8H"];
 let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[];
 const interactionLocks=new Set();
 let sessionQueue=[...createSessionQueue()],previous="";
