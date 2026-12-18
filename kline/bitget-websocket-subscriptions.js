@@ -4,7 +4,7 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
  if(!Array.isArray(instruments)||typeof onCandle!=="function")throw new TypeError("Bitget WS requires instruments and onCandle");
  let socket=null,destroyed=false,suspended=false,generation=0,attempts=0,pingTimer=null,pongTimer=null,reconnectTimer=null,rotationTimer=null,ackTimer=null,expected=new Set(),acknowledged=new Set(),lastPush=new Map();
  const clear=()=>{clearInterval(pingTimer);clearTimeout(pongTimer);clearTimeout(reconnectTimer);clearTimeout(rotationTimer);clearTimeout(ackTimer);pingTimer=pongTimer=reconnectTimer=rotationTimer=ackTimer=null;};
- const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V12 Bitget WS]",error)}};
+ const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V13 Bitget WS]",error)}};
  function planReconnect(reason){if(destroyed||suspended||isHidden()||reconnectTimer)return;const wait=Math.min(30000,1000*2**Math.min(attempts++,5));emit("reconnect-scheduled",{reason,wait});reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect();},wait);}
  function connect(){
   if(destroyed||suspended||isHidden())return;clear();const id=++generation;acknowledged.clear();expected.clear();
