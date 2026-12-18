@@ -110,13 +110,16 @@ test("native Bitget WebSocket has ack, heartbeat, reconnect and planned rotation
  assert.ok(ws.includes('onResync("socket-closed")'));
  assert.ok(ws.includes('socket?.close(4003,"socket error")'));
 });
-test("card prices use native Bitget ticker WebSocket updates without REST polling",()=>{
+test("card prices use native ticker pushes with REST initialization and stale fallback",()=>{
  assert.ok(ws.includes('channel:"ticker"'));
  assert.ok(ws.includes('if(channel==="ticker")'));
- assert.ok(runtime.includes('onTicker:(contract,row)=>'));
+ assert.ok(runtime.includes('onTicker:(contract,row)=>publishCardQuote(contract,row)'));
  assert.ok(runtime.includes("window.updateQuotes([[item.index,last,open]])"));
- assert.ok(!runtime.includes('refreshCardQuotes'));
- assert.ok(!runtime.includes('fetchCardTicker'));
+ assert.ok(runtime.includes("/api/v2/mix/market/tickers?productType=USDT-FUTURES"));
+ assert.ok(runtime.includes("async function refreshCardQuote(item)"));
+ assert.ok(runtime.includes("cardWsTickerAt"));
+ assert.ok(runtime.includes("Date.now()-(cardWsTickerAt.get(contract)||0)<15000"));
+ assert.ok(runtime.includes('state.status==="ticker-stale"'));
  assert.ok(!runtime.includes('300000'));
 });
 
@@ -124,12 +127,15 @@ test("card ticker startup survives contract-list REST failure and falls back to 
  assert.ok(runtime.includes("Contract-list validation unavailable"));
  assert.ok(runtime.includes("supported=INSTRUMENTS"));
 });
-test("partial ticker subscription failures do not close the entire WebSocket",()=>{
- assert.ok(ws.includes("missing:expected.size-acknowledged.size"));
+test("partial ticker subscription failures trigger isolated ticker recovery",()=>{
+ assert.ok(ws.includes('emit("ticker-stale",{contract,reason,retry:count})'));
+ assert.ok(ws.includes('retryTicker(contract,"ticker-ack-timeout")'));
+ assert.ok(ws.includes('send("unsubscribe",[arg])'));
+ assert.ok(ws.includes('send("subscribe",[arg])'));
  assert.ok(!ws.includes('socket?.close(4002,"subscription ack timeout")'));
 });
-test("ticker path logs first valid snapshot and verifies card update API",()=>{
- assert.ok(runtime.includes("[V13 Bitget ticker first]"));
+test("ticker quote publisher validates the card update API",()=>{
+ assert.ok(runtime.includes("function publishCardQuote(contract,row,source="));
  assert.ok(runtime.includes('typeof window.updateQuotes!=="function"'));
 });
 
