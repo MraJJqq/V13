@@ -94,9 +94,16 @@ test("REST and WebSocket writes are ordered by source timestamps",()=>{
  assert.ok(controller.includes("const requestStartedAt=Date.now()+serverOffset"));
  assert.ok(controller.includes("Number(streamMeta.pushTime)||Date.now()+serverOffset"));
  assert.ok(controller.includes("tx.oncomplete=()=>resolve(accepted)"));
- assert.ok(controller.includes("merge(activeRows,writtenRows)"));
+ assert.ok(controller.includes("merge(activeRows,rows)"));
  assert.ok(controller.includes("const job=previous.catch(()=>{}).then(()=>ingestRealtimeNow(contract,tf,incoming,streamMeta))"));
  assert.ok(controller.includes("universeRepairAgain=options"));
+});
+test("live K-line rendering is not blocked by IndexedDB persistence or full-history scans",()=>{
+ const live=controller.slice(controller.indexOf('const sourceTime=Number(streamMeta.pushTime)'),controller.indexOf('function ingestRealtime(contract'));
+ assert.ok(live.indexOf("view.setCandles(merged)")<live.indexOf("const persistence=writeRows("));
+ assert.ok(live.includes("writeRows(key,rows,\"websocket\",sourceTime).catch"));
+ assert.ok(!live.includes("await applyView("));
+ assert.ok(!live.includes("await readSeries(key)"));
 });
 test("native Bitget WebSocket has ack, heartbeat, reconnect and planned rotation",()=>{
  for(const token of ['wss://ws.bitget.com/v2/ws/public','op:"subscribe"','subscription-ack-timeout','socket.send("ping")','pong timeout','23*3600000'])assert.ok(ws.includes(token));
