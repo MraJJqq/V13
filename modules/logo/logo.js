@@ -4,7 +4,7 @@ const CATALOG=globalThis.V13_INSTRUMENT_CATALOG;
 if(!Array.isArray(CATALOG)||CATALOG.length<1)throw new Error("V13 instrument catalog unavailable");
 const LOGOS=Object.freeze(Object.fromEntries(CATALOG.map(item=>[item.symbol,[item.logo,item.logoGroup]])));
 const ROOT="../../assets/logos/";
-const TIMEFRAME_MS=Object.freeze({"1H":3600000,"4H":14400000,"6H":21600000,"D":86400000});
+const TIMEFRAME_MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":14400000,"D":86400000});
 let intervalMs=TIMEFRAME_MS["4H"];
 const brand=document.getElementById("logo-brand"),image=document.getElementById("logo-image"),label=document.getElementById("logo-symbol"),countdown=document.getElementById("logo-countdown");
 let current="",pending=null,transitioning=false,clockTimer=null,logoRequest=0;
@@ -51,7 +51,7 @@ function renderCountdown(){
  if(!current){countdown.hidden=true;return;}
  // Daily candles/countdown follow Beijing time: 00:00 to the next 00:00 (UTC+8).
  const BEIJING_OFFSET_MS=8*60*60*1000;
- const nextClose=(intervalMs===TIMEFRAME_MS.D||intervalMs===TIMEFRAME_MS["6H"])
+ const nextClose=intervalMs===TIMEFRAME_MS.D
   ? (Math.floor((now+BEIJING_OFFSET_MS)/intervalMs)+1)*intervalMs-BEIJING_OFFSET_MS
   : (Math.floor(now/intervalMs)+1)*intervalMs;
  const remainingMinutes=Math.max(0,Math.ceil((nextClose-now)/60000));
