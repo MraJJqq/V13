@@ -197,11 +197,23 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   const sourceTime=Number(streamMeta.pushTime)||Date.now()+serverOffset;let writtenRows=[];try{writtenRows=await writeRows(key,rows,"websocket",sourceTime);}catch(error){await markIncomplete(key).catch(()=>{});emit("realtime-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});try{await repairSeries(instrument,tf);}catch(repairError){emit("realtime-cache-write-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(repairError)});}throw error;}lastBySeries.set(key,last);
   const activeToken=selectionToken;
   if(current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
-   const merged=merge(activeRows,writtenRows),meta=await readMeta(key);
+   const merged=merge(activeRows,writtenRows);
    if(activeToken===selectionToken&&current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
-    const quick=integrity(merged,tf,Date.now()+serverOffset),needsRepair=gap||!quick.ok;
-    await applyView(merged,meta,Boolean(meta?.historyBoundaryReached&&quick.ok&&!needsRepair),activeToken,instrument.symbol,contract,tf);
-    if(needsRepair)gap=true;
+    const previousLatest=activeRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
+    const candleRolled=latest>previousLatest;
+    activeKey=key;activeRows=merged;
+    // Realtime writes invalidate any older asynchronous history/EMA render build.
+    emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
+    // Keep the live path independent from IndexedDB full-series reads and integrity scans.
+    view.setCandles(merged);
+    if(candleRolled){
+     const computed=emaArrays(merged,tf,Date.now()+serverOffset);
+     view.setVegasEmaCandles(merged,computed.values);
+     void writeEma(key,computed.signature,computed.values,computed.closed.length,computed.timestamps).catch(error=>emit("realtime-ema-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)}));
+    }else{
+     view.setVegasEmaCandles(merged,null,true);
+    }
+    if(gap)gap=true;
    }
   }
   if(gap){await markIncomplete(key);emit("realtime-gap",{symbol:instrument.symbol,timeframe:tf});try{await repairSeries(instrument,tf);emit("realtime-gap-repaired",{symbol:instrument.symbol,timeframe:tf});}catch(error){emit("realtime-gap-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});}}
