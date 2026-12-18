@@ -2,13 +2,13 @@ import { EMA_DEFS, calculateVegasEma, emaSourceSignature } from "./ema-engine.js
 
 const API="https://api.bitget.com";
 const PRODUCT="USDT-FUTURES";
-const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1H","4H":"4H"});
-const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"4H":14400,"8H":28800});
+const WS_INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"});
+const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"4H":14400,"D":86400});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=200,WINDOW=90*86400000,MAX_PAGES=1000,EMA_BUILD_VERSION=3;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const seriesKey=(contract,tf)=>"bitget-usdt:"+contract+":"+tf;
-function align(ms,tf){const step=TF[tf]*1000,offset=tf==="8H"?28800000:0;return Math.floor((ms+offset)/step)*step-offset;}
+function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?28800000:0;return Math.floor((ms+offset)/step)*step-offset;}
 function normalize(raw){
  let t,o,h,l,c,v,q;
  if(Array.isArray(raw))[t,o,h,l,c,v,q]=raw;
@@ -19,18 +19,9 @@ function normalize(raw){
  return row;
 }
 function merge(...sets){const map=new Map();for(const rows of sets)for(const row of rows||[])if(row)map.set(row.t,row);return [...map.values()].sort((a,b)=>a.t-b.t);}
-function aggregate8h(rows,includePartialLatest=false){
- const groups=new Map();for(const row of rows||[]){const start=Math.floor((row.t+28800)/28800)*28800-28800;let group=groups.get(start);if(!group){group=[];groups.set(start,group)}group.push(row)}
- const latestStart=groups.size?Math.max(...groups.keys()):-Infinity,out=[];
- for(const [start,group] of groups){group.sort((a,b)=>a.t-b.t);const first=group.find(row=>row.t===start),second=group.find(row=>row.t===start+14400);if(!first)continue;
-  if(second){out.push({t:start,o:first.o,h:Math.max(first.h,second.h),l:Math.min(first.l,second.l),c:second.c,v:first.v+second.v,q:first.q+second.q});}
-  else if(includePartialLatest&&start===latestStart){out.push({t:start,o:first.o,h:first.h,l:first.l,c:first.c,v:first.v,q:first.q});}
- }
- return out.sort((a,b)=>a.t-b.t);
-}
 function gaps(rows,tf){const step=TF[tf],out=[];for(let i=1;i<rows.length;i++){const count=Math.round((rows[i].t-rows[i-1].t)/step)-1;if(count>0)out.push({from:rows[i-1].t+step,to:rows[i].t-step,count});}return out;}
-function aligned(rows,tf){const offset=tf==="8H"?28800:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
-function expected(tf,now){const step=TF[tf],offset=tf==="8H"?28800:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
+function aligned(rows,tf){const offset=tf==="D"?28800:0;return rows.filter(row=>(row.t+offset)%TF[tf]!==0).length;}
+function expected(tf,now){const step=TF[tf],offset=tf==="D"?28800:0;return Math.floor((Math.floor(now/1000)+offset)/step)*step-offset-step;}
 function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}
 function emaArrays(rows,tf,now){
  const closed=closedRows(rows,tf,now),calculated=calculateVegasEma(closed),closedByTime=new Map(closed.map((row,index)=>[row.t,index])),out={};
