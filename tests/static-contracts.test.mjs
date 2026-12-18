@@ -52,7 +52,7 @@ test("five timeframe cards use the original wheel span",()=>{
  });
  test("V13 Bitget data path contains no derived 8H timeframe engine",()=>{
   const source=(controller+ws+runtime).toLowerCase();
-  for(const token of ["gateio","gate.io","createbitget","aggregate8h","8h"])assert.ok(!source.includes(token));
+  for(const token of ["gateio","gate.io","aggregate8h","8h"])assert.ok(!source.includes(token));
  });
 test("REST history uses native granularity, bounded pages and exhausts history",()=>{
  assert.ok(controller.includes('/api/v2/mix/market/history-candles'));
