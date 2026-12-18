@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07110D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>html,body{background:#07110D!important}</style>
+<title>VEGAS V12 · Bitget</title>
+<link rel="icon" type="image/svg+xml" href="./assets/icons/App-Icon.svg?v=v12-bitget">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/App-Icon-180.png?v=v12-bitget">
+<link rel="stylesheet" href="./background/background.css?v=v12-bitget">
+<link rel="stylesheet" href="./cards/rolling-cards.css?v=v12-v11-ui">
+<link rel="stylesheet" href="./assets/css/v9-modules.css?v=v12-v11-ui">
+<link rel="stylesheet" href="./assets/css/full-screen-dynamic.css?v=v12-v11-ui">
+</head>
+<body>
+<main id="app">
+  <div id="background-layer" aria-hidden="true"></div>
+  <div id="kline-host" aria-label="Bitget K线"></div>
+  <iframe id="logo-frame" src="./modules/logo/logo.html?v=v12-bitget" title="VEGAS Logo 模块" loading="eager" allowtransparency="true" onload="this.classList.add('is-ready')"></iframe>
+  <iframe id="timeframe-frame" src="./modules/timeframe-switch/index.html?v=v12-native-periods" title="原生周期滚动圆环" loading="eager" allowtransparency="true" onload="this.classList.add('is-ready')"></iframe>
+  <div id="rolling-cards-frame" aria-label="11个品种行情卡片滚动"><div id="ring"><div id="vp"></div></div></div>
+</main>
+<script src="./modules/shared/instrument-catalog.js?v=v12-bitget"></script>
+<script src="./cards/rolling-cards.js?v=v12-v11-ui" defer></script>
+<script>
+(function(){var frame=document.getElementById("timeframe-frame");document.addEventListener("keydown",function(e){if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(!frame||!frame.contentWindow)return;e.preventDefault();frame.contentWindow.postMessage({type:"VEGAS_TIMEFRAME_KEYDOWN",key:e.key},location.origin);},{capture:true,passive:false});})();
+</script>
+<script type="module" src="./modules/v12-runtime.js?v=v12-bitget"></script>
+<script type="module" src="./app-update.js?v=v12-bitget"></script>
+</body>
+</html>

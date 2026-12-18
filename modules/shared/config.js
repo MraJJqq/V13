@@ -1,0 +1,1 @@
+export const V9_CONFIG=Object.freeze({app:Object.freeze({name:"VEGAS V12",instrumentCount:11,timeframe:"4H",timeframeSeconds:14400,historyTargetDays:null,marketDataSource:"Bitget"}),visual:Object.freeze({accidentalTextSelection:false})});
