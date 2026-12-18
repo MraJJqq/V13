@@ -1,4 +1,4 @@
-const BUILD_RELEASE="v13-bitget-20261218-01";
+const BUILD_RELEASE="v13-bitget-20261218-03";
 const BASE_URL=new URL("./",import.meta.url),RELOAD_KEY="vegas-v13-update-reload:";
 let checking=false,pendingRelease="",reloadWatch=0,reloading=false;
 function tryReloadWhenIdle(){
