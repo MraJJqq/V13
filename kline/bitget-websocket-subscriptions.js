@@ -1,5 +1,5 @@
 const URL_PUBLIC="wss://ws.bitget.com/v2/ws/public";
-const INTERVALS=Object.freeze({"1H":"1H","4H":"4H","6H":"6H","D":"1D"});
+const INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1H","4H":"4H"});
 export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicker=()=>{},onResync=()=>{},onState=()=>{},isHidden=()=>false,tickerStaleMs=45000,tickerWatchIntervalMs=15000}={}){
  if(!Array.isArray(instruments)||typeof onCandle!=="function")throw new TypeError("Bitget WS requires instruments and onCandle");
  let socket=null,destroyed=false,suspended=false,generation=0,attempts=0,pingTimer=null,pongTimer=null,reconnectTimer=null,rotationTimer=null,ackTimer=null,tickerWatchTimer=null,expected=new Set(),acknowledged=new Set(),lastPush=new Map();
@@ -92,7 +92,7 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
     return;
    }
    if(!channel.startsWith("candle"))return;
-   const interval=channel.slice(6),tf=interval==="1D"?"D":interval;if(!INTERVALS[tf])return;
+   const tf=channel.slice(6);if(!INTERVALS[tf])return;
    const series=instrument.contract+"|"+tf,previous=lastPush.get(series)||0;if(pushTime<previous)return;
    lastPush.set(series,pushTime);onCandle(instrument.contract,tf,message.data,{pushTime,action});
   };
