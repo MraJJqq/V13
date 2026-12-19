@@ -387,8 +387,9 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    return true;
   }catch(error){
    if(token===selectionToken){
-    const rows=await readSeries(key).catch(()=>[]);
-    await applyView(rows,null,false,token,symbol,contract,tf);
+    const [rows,meta]=await Promise.all([readSeries(key).catch(()=>[]),readMeta(key).catch(()=>null)]);
+    const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok);
+    await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);
     emit("selection-failed",{symbol,timeframe:tf,error:String(error)});
    }
    return false;
