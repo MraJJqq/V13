@@ -228,12 +228,12 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   hotEmaCache.set(key,{rows,signature:emaSourceSignature(closedRows(rows,tf,now)),values});
   while(hotEmaCache.size>8)hotEmaCache.delete(hotEmaCache.keys().next().value);
  }
- function emaCacheMatches(cached,rows,tf,now){
-  const closed=closedRows(rows,tf,now),cachedValues=cached?.values||{},requiredLength=rows.length;
+ function emaCacheMatches(cached,rows,tf,now,closed=closedRows(rows,tf,now),continuityVerified=false){
+  const cachedValues=cached?.values||{},requiredLength=rows.length;
   const valuesLengthMismatch=Object.values(cachedValues).some(values=>!Array.isArray(values)||values.length!==requiredLength);
   const missingPeriods=EMA_DEFS.some(def=>!Array.isArray(cachedValues[String(def.period)]));
   const timestampMismatch=!Array.isArray(cached?.timestamps)||cached.timestamps.length!==rows.length||cached.timestamps.some((timestamp,index)=>timestamp!==rows[index].t);
-  return rows.length>0&&gaps(rows,tf).length===0&&closed.length>=Math.min(...EMA_DEFS.map(def=>def.period))&&
+  return rows.length>0&&(continuityVerified||gaps(rows,tf).length===0)&&closed.length>=Math.min(...EMA_DEFS.map(def=>def.period))&&
    cached?.emaBuildVersion===EMA_BUILD_VERSION&&cached.signature===emaSourceSignature(closed)&&cached.closedCount===closed.length&&
    cached.values&&!valuesLengthMismatch&&!missingPeriods&&!timestampMismatch;
  }
@@ -246,12 +246,15 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   // This O(1) identity check must run before any full-history integrity/signature scan.
   let values=getHotEma(key,targetRows);
   if(values){if(matches())view.setVegasEmaCandles(targetRows,values);return}
-  const displayReady=targetRows.length>0&&gaps(targetRows,tf).length===0&&closedRows(targetRows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
+  let closed=closedRows(targetRows,tf,now);
+  const continuous=targetRows.length>0&&gaps(targetRows,tf).length===0;
+  const displayReady=continuous&&closed.length>=Math.min(...EMA_DEFS.map(def=>def.period));
   if(!displayReady)return;
   const cached=cachedPayload===undefined?await readEma(key).catch(()=>null):cachedPayload;
   if(!matches())return;
   targetRows=currentRows();now=Date.now()+serverOffset;
-  if(emaCacheMatches(cached,targetRows,tf,now)){
+  closed=closedRows(targetRows,tf,now);
+  if(emaCacheMatches(cached,targetRows,tf,now,closed,true)){
    values=cached.values;setHotEma(key,targetRows,values,tf,now);
    if(matches())view.setVegasEmaCandles(targetRows,values);
    return;
@@ -372,15 +375,8 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    if(!hotEma){
     void emaPromise.then(payload=>{
      if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
-     const now=Date.now()+serverOffset;
-     if(payload&&emaCacheMatches(payload,cached,tf,now)){
-      setHotEma(key,cached,payload.values,tf,now);
-      view.setVegasEmaCandles(cached,payload.values);
-      emit("ema-cache-display-ready",{symbol,timeframe:tf,count:cached.length,source:"selection-cache",synchronized:true});
-     }else{
-      const revision=emaBuildVersion.get(key)||0;
-      void prepareEmaDisplay(key,cached,tf,token,revision,symbol,contract,payload).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
-     }
+     const revision=emaBuildVersion.get(key)||0;
+     void prepareEmaDisplay(key,cached,tf,token,revision,symbol,contract,payload).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
     });
    }
    void repairSeries(instrument,tf).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
