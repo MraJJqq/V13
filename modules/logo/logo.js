@@ -50,7 +50,7 @@ function commitPrepared(requestId){
  if(prepared.ready){image.src=prepared.src;image.alt=prepared.symbol;image.hidden=false;label.textContent=prepared.symbol;current=prepared.symbol;renderCountdown();brand.style.opacity="1";}
  else{
   // A failed preload must not make the hidden Logo the committed final state.
-  current="";image.hidden=true;image.removeAttribute("src");apply(prepared.symbol);
+  current=prepared.symbol;image.hidden=true;image.removeAttribute("src");apply(prepared.symbol);
  }
  for(const [id] of preparedLogos){if(id<requestId)preparedLogos.delete(id);}
 }
