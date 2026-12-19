@@ -111,7 +111,7 @@ function beginTransition(target){
  transitionTimer=setTimeout(async()=>{
   transitionTimer=null;
   if(destroyed||hidden()||run!==transitionRun)return;
-  const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
+  const item=sessionQueue[next.symbolIndex],previousItem=sessionQueue[previousState.symbolIndex];
   let selectionApplied=false;
   try{selectionApplied=await controller.select(item.symbol,item.contract,next.timeframe);}
   catch(error){console.warn("[V13] viewport selection failed",error);}
