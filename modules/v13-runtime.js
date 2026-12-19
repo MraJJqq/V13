@@ -106,6 +106,8 @@ function beginTransition(target){
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
  const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
  if(!symbolChanged&&timeframeChanged){
+  const transitionStarted=Date.now();
+  app.classList.add("is-symbol-transitioning");
   timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
   const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
   void (async()=>{
@@ -133,9 +135,12 @@ function beginTransition(target){
     }
    }
    if(destroyed||hidden()||run!==transitionRun)return;
-   transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;
-   if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
-   else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
+   const finishTransition=()=>{
+    transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
+    app.classList.remove("is-symbol-transitioning");
+    transitionTimer=setTimeout(()=>{transitionTimer=null;if(run!==transitionRun)return;transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},1500);
+   };
+   transitionTimer=setTimeout(finishTransition,Math.max(0,1500-(Date.now()-transitionStarted)));
   })();
   return;
  }
