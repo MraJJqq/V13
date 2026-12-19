@@ -135,6 +135,7 @@ test("symbol selection paints cached K-lines before asynchronously hydrating EMA
  assert.ok(select.includes("if(!hotEma){"));
  assert.ok(select.includes("const emaPromise=hotEma?Promise.resolve(null):readEma(key)"));
  assert.ok(select.includes("prepareEmaDisplay(key,cached,tf,token,revision,symbol,contract,payload)"));
+ assert.ok(!select.includes("emaCacheMatches("),"selection must not pre-scan EMA cache before background validation");
  assert.ok(select.includes("void repairSeries(instrument,tf)"));
  assert.ok(!select.includes("await repairSeries(instrument,tf)"));
 });
@@ -145,7 +146,9 @@ test("K-line cache displays immediately while EMA cache verification and rebuild
  assert.ok(!apply.includes("await readEma("));
  assert.ok(controller.includes("const hotEmaCache=new Map()"));
  assert.ok(controller.includes("async function prepareEmaDisplay("));
- assert.ok(controller.includes("emaCacheMatches(cached,targetRows,tf,now)"));
+ assert.ok(controller.includes("emaCacheMatches(cached,targetRows,tf,now,closed,true)"));
+ const prepare=controller.slice(controller.indexOf("async function prepareEmaDisplay("),controller.indexOf("async function applyView("));
+ assert.equal((prepare.match(/gaps\\(targetRows,tf\\)/g)||[]).length,1,"EMA preparation performs only one full continuity scan");
  assert.ok(controller.includes("view.setVegasEmaCandles(rows,null,true);"));
 });
 test("newly closed candles update EMA incrementally from the previous closed EMA",()=>{
