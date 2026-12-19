@@ -57,7 +57,7 @@ function commitPrepared(requestId){
 function setSymbol(symbol){
  if(typeof symbol!=="string"||!symbol)return;
  if(transitioning){pending=symbol;return;}
- if(symbol===current)return;
+ if(symbol===current){brand.style.opacity="1";return;}
  if(!current){apply(symbol);return;}
  pending=symbol;transitioning=true;brand.style.opacity="0";
  lifecycle.timeout(()=>{
