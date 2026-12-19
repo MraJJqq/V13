@@ -101,6 +101,15 @@ test("newly closed candles update EMA incrementally from the previous closed EMA
  assert.ok(controller.includes("function incrementalEmaArrays("));
  assert.ok(controller.includes("getHotEmaForRollover(key,previousRows,tf"));
  assert.ok(controller.includes("setHotEma(key,merged,computed.values,tf,now)"));
+ const live=controller.slice(controller.indexOf('const sourceTime=Number(streamMeta.pushTime)'),controller.indexOf('function ingestRealtime(contract'));
+ assert.ok(live.includes("if(candleRolled)emaBuildVersion.set"));
+});
+test("bounded hot K-line and metadata caches avoid repeated IndexedDB reads on carousel switches",()=>{
+ assert.ok(controller.includes("const hotSeriesCache=new Map(),hotMetaCache=new Map()"));
+ assert.ok(controller.includes("function getHotSeries(key)"));
+ assert.ok(controller.includes("const hot=getHotSeries(key);if(hot)return hot;"));
+ assert.ok(controller.includes("setHotSeries(key,rows)"));
+ assert.ok(controller.includes("new BroadcastChannel(\"vegas-v13-bitget-cache-v1\")"));
 });
 test("EMA is calculated from closed candles only and seeded from earliest available history",()=>{
  assert.ok(controller.includes("function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}"));
