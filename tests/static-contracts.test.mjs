@@ -25,26 +25,27 @@ test("timeframe wheel clears stale pending input on authoritative sync and ends 
  assert.ok(wheel.includes("clearTimeout(idle);idle=0;pendingPeriod=null;drag=false;tapCard=-1;moved=0;"));
  assert.ok(wheel.includes("cur=index;render();wake();"));
 });
-test("V13 transition commits all targets after fade-out and rolls back failed selection",()=>{
- const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\n}",start);
+test("V13 transition starts cache selection without a fixed fade-out wait and rolls back failures",()=>{
+ const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\\n}",start);
  const body=start>=0&&end>start?runtime.slice(start,end+2):"";
  assert.ok(body,"beginTransition must exist");
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
- const selectionTimer=body.indexOf("transitionTimer=setTimeout(async()=>{");
  const select=body.indexOf("controller.select(item.symbol,item.contract,next.timeframe)");
  const verify=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
  const fadeIn=body.lastIndexOf('app.classList.remove("is-symbol-transitioning")');
- assert.ok(fadeOut>=0&&selectionTimer>fadeOut&&select>selectionTimer,"fade-out timer precedes controller selection");
+ assert.ok(fadeOut>=0&&select>fadeOut,"selection starts as soon as transition begins");
+ assert.ok(!body.includes("transitionTimer=setTimeout(async()=>{"),"no fixed 1.5s pre-selection wait");
  assert.ok(verify>select&&fadeIn>verify,"selection is verified before fade-in");
  assert.ok(body.includes("timeframe=previousState.timeframe"));
  assert.ok(body.includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
  assert.ok(body.includes("const restoredOk="));
 });
-test("V13 coordinates Logo preload and commit with the K-line transition",()=>{
+test("V13 Logo preload is asynchronous and never blocks K-line visibility",()=>{
  assert.ok(runtime.includes("function prepareLogoSymbol(symbol)"));
  assert.ok(runtime.includes("VEGAS_LOGO_PREPARE"));
  assert.ok(runtime.includes("VEGAS_LOGO_READY"));
- assert.ok(runtime.includes("await logoReady"));
+ assert.ok(runtime.includes("void logoReady.then(ready=>"));
+ assert.ok(!runtime.includes("await logoReady"));
  assert.ok(runtime.includes("VEGAS_LOGO_COMMIT"));
  const commit=logo.slice(logo.indexOf("function commitPrepared(requestId)"),logo.indexOf("function setSymbol(symbol)"));
  assert.ok(!commit.includes("lifecycle.timeout"));
@@ -103,11 +104,16 @@ test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
  assert.ok(controller.includes("values.length!==requiredLength"));
  assert.ok(controller.includes("emaBuildVersion"));
 });
-test("symbol selection reads K-line and EMA caches concurrently and commits a matched snapshot",()=>{
- assert.ok(controller.includes("const [cached,emaPayload]=await Promise.all([seriesPromise,emaPromise])"));
- assert.ok(controller.includes("emaCacheMatches(emaPayload.cached,cached,tf,now)"));
- assert.ok(controller.includes("applyView(cached,meta,verified,token,symbol,contract,tf,cachedEmaValues)"));
- assert.ok(controller.includes('emit("ema-cache-display-ready"'));
+test("symbol selection paints cached K-lines before asynchronously hydrating EMA and metadata",()=>{
+ const select=controller.slice(controller.indexOf("async function select("),controller.indexOf("async function ingestRealtimeNow"));
+ assert.ok(select.includes("const cached=await seriesPromise"));
+ assert.ok(select.indexOf("await applyView(cached,verifiedMeta")>=0);
+ assert.ok(select.indexOf("await applyView(cached,verifiedMeta")<select.indexOf("void metaPromise.then"));
+ assert.ok(select.includes("void metaPromise.then(meta=>"));
+ assert.ok(select.includes("void (async()=>{"));
+ assert.ok(select.includes("const payload=await readEma(key)"));
+ assert.ok(select.includes("void repairSeries(instrument,tf)"));
+ assert.ok(!select.includes("await repairSeries(instrument,tf)"));
 });
 test("K-line cache displays immediately while EMA cache verification and rebuild run in the background",()=>{
  const apply=controller.slice(controller.indexOf("async function applyView("),controller.indexOf("async function fetchLatest("));
