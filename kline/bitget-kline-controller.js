@@ -66,7 +66,17 @@ function integrity(rows,tf,now){
 export function createBitgetKlineController({view,instruments,isHidden=()=>false,onState=()=>{}}={}){
  if(!view||!Array.isArray(instruments)||!instruments.length)throw new TypeError("Bitget controller requires a K-line view and instrument catalog");
  let dbPromise=null,serverOffset=0,lastServerSyncAt=0,lastServerSyncAttemptAt=0,initialized=false,destroyed=false,selectionToken=0,current={symbol:"",contract:"",timeframe:"4H"},activeRows=[],activeMeta=null,activeVerified=false,activeKey="";
- const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();let universeRepairPromise=null,universeRepairAgain=null;const diagnostics={restRequests:0,wsCandles:0,repairs:0,repairFailures:0,historyPages:0};
+ const repairing=new Map(),lastBySeries=new Map(),emaBuildVersion=new Map(),ingestQueues=new Map(),retryTimers=new Map(),retryAttempts=new Map();
+ const hotSeriesCache=new Map(),hotMetaCache=new Map(),HOT_SERIES_LIMIT=8;
+ let universeRepairPromise=null,universeRepairAgain=null;
+ const diagnostics={restRequests:0,wsCandles:0,repairs:0,repairFailures:0,historyPages:0};
+ function touchCache(cache,key,value){cache.delete(key);cache.set(key,value);while(cache.size>HOT_SERIES_LIMIT)cache.delete(cache.keys().next().value)}
+ function getHotSeries(key){if(!hotSeriesCache.has(key))return null;const value=hotSeriesCache.get(key);touchCache(hotSeriesCache,key,value);return value}
+ function setHotSeries(key,rows){if(Array.isArray(rows))touchCache(hotSeriesCache,key,rows)}
+ function getHotMeta(key){if(!hotMetaCache.has(key))return undefined;const value=hotMetaCache.get(key);touchCache(hotMetaCache,key,value);return value}
+ const hotCacheChannel=typeof BroadcastChannel!=="undefined"?new BroadcastChannel("vegas-v13-bitget-cache-v1"):null;
+ if(hotCacheChannel)hotCacheChannel.onmessage=event=>{const key=event.data?.key;if(typeof key==="string"){hotSeriesCache.delete(key);hotMetaCache.delete(key);hotEmaCache.delete(key)}};
+ function invalidateHotCaches(key){hotSeriesCache.delete(key);hotMetaCache.delete(key);hotEmaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}}
  const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V13 Bitget state]",error)}};
  const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v13-bitget-cache",2);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
  async function request(path,params={},signal){
@@ -80,17 +90,23 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  async function retry(fn,attempts=4){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
  async function syncServerTime(){lastServerSyncAttemptAt=Date.now();const before=Date.now(),response=await fetch(API+"/api/v2/public/time",{cache:"no-store"});if(!response.ok)throw new Error("Bitget server time HTTP "+response.status);const json=await response.json(),time=Number(json.data?.serverTime??json.data?.server_time),after=Date.now();if(!Number.isFinite(time))throw new Error("Bitget server time invalid");serverOffset=time-(before+after)/2;lastServerSyncAt=after;return serverOffset;}
  async function refreshServerTimeIfStale(){const now=Date.now();if(now-lastServerSyncAt>30*60*1000&&now-lastServerSyncAttemptAt>5*60*1000)await retry(syncServerTime);}
- async function readSeries(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("candles","readonly").objectStore("candles").index("series").getAll(IDBKeyRange.only(key));r.onsuccess=()=>resolve(r.result.map(({t,o,h,l,c,v,q})=>({t,o,h,l,c,v,q})).sort((a,b)=>a.t-b.t));r.onerror=()=>reject(r.error);});}
- async function readMeta(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("meta","readonly").objectStore("meta").get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}
+ async function readSeries(key){
+  const hot=getHotSeries(key);if(hot)return hot;
+  const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("candles","readonly").objectStore("candles").index("series").getAll(IDBKeyRange.only(key));r.onsuccess=()=>{const rows=r.result.map(({t,o,h,l,c,v,q})=>({t,o,h,l,c,v,q})).sort((a,b)=>a.t-b.t);setHotSeries(key,rows);resolve(rows)};r.onerror=()=>reject(r.error);});
+ }
+ async function readMeta(key){
+  const hot=getHotMeta(key);if(hot!==undefined)return hot;
+  const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("meta","readonly").objectStore("meta").get(key);r.onsuccess=()=>{const value=r.result||null;touchCache(hotMetaCache,key,value);resolve(value)};r.onerror=()=>reject(r.error);});
+ }
  async function writeRows(key,rows,source,sourceTime=Date.now()+serverOffset){
   if(!rows.length)return [];const d=await db();
   return new Promise((resolve,reject)=>{const tx=d.transaction(["candles","meta"],"readwrite"),store=tx.objectStore("candles"),accepted=[];
    for(const row of rows){const get=store.get([key,row.t]);get.onsuccess=()=>{const old=get.result;if(!old||Number(old.sourceTime||0)<=sourceTime){const written={...row,sourceTime};store.put({...written,key,source,sourceTime,updatedAt:Date.now()});accepted.push(written);}};}
    const meta=tx.objectStore("meta"),getMeta=meta.get(key);getMeta.onsuccess=()=>meta.put({...getMeta.result,key,updatedAt:Date.now(),lastSource:source,lastWriteCount:rows.length});
-   tx.oncomplete=()=>resolve(accepted);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB candle write aborted"));
+   tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB candle write aborted"));
   });
  }
- async function writeMeta(key,value){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("meta","readwrite"),store=tx.objectStore("meta"),request=store.get(key);request.onsuccess=()=>store.put({...request.result,...value,key});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
+ async function writeMeta(key,value){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("meta","readwrite"),store=tx.objectStore("meta"),request=store.get(key);request.onsuccess=()=>store.put({...request.result,...value,key});tx.oncomplete=()=>{hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}resolve()};tx.onerror=()=>reject(tx.error);});}
  async function markIncomplete(key){await writeMeta(key,{complete:false,integrityPending:true,checkedAt:Date.now()});}
  function scheduleRepairRetry(instrument,tf){
   const key=seriesKey(instrument.contract,tf);if(destroyed||isHidden()||retryTimers.has(key))return;
@@ -161,6 +177,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(!matches())return false;
   const key=seriesKey(contract,tf),previousActiveKey=activeKey;
   activeKey=key;activeRows=rows;activeMeta=meta;activeVerified=verified;
+  setHotSeries(key,rows);if(meta)touchCache(hotMetaCache,key,meta);
   const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
   emaBuildVersion.set(key,revision);
   // K-line cache is the first display source; EMA verification/rebuild never blocks it.
@@ -255,7 +272,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
     const previousRows=activeRows,previousLatest=previousRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
     const candleRolled=latest>previousLatest;
     const previousEma=candleRolled?getHotEmaForRollover(key,previousRows,tf,Date.now()+serverOffset):null;
-    activeKey=key;activeRows=merged;
+    activeKey=key;activeRows=merged;setHotSeries(key,merged);
     if(candleRolled)emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
     view.setCandles(merged);
@@ -271,7 +288,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   }
   // Persist asynchronously so IndexedDB latency cannot hold up the live chart or
   // serialize subsequent WebSocket messages behind a storage transaction.
-  const persistence=writeRows(key,rows,"websocket",sourceTime).catch(async error=>{
+  const persistence=writeRows(key,rows,"websocket",sourceTime).then(()=>{if(activeKey===key)setHotSeries(key,activeRows)}).catch(async error=>{
    await markIncomplete(key).catch(()=>{});
    emit("realtime-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});
    try{await repairSeries(instrument,tf);}catch(repairError){emit("realtime-cache-write-repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(repairError)});}
@@ -297,7 +314,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  }
  async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of LABELS){const key=seriesKey(item.contract,tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:item.contract,timeframe:tf,count:rows.length,integrity:integrity(rows,tf,Date.now()+serverOffset),meta});}return {source:"Bitget USDT-FUTURES",serverOffset,diagnostics,series:entries};}
  async function initialize(){try{await syncServerTime();initialized=true;return true;}catch(error){initialized=true;emit("server-time-unavailable",{error:String(error)});return false;}}
- function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});}
+ function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
  return Object.freeze({initialize,select,ingestRealtime,resyncLatest,repairUniverse,repairSeries,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
 }
 export { LABELS as BITGET_TIMEFRAMES, WS_INTERVALS as BITGET_WS_INTERVALS, TF as BITGET_TIMEFRAME_SECONDS, seriesKey as bitgetSeriesKey, normalize as normalizeBitgetCandle, gaps as findBitgetCandleGaps, aligned as countMisalignedBitgetCandles, expected as expectedBitgetCandleStart, align as alignBitgetCandleBoundary, integrity as checkBitgetSeriesIntegrity, closedRows as getClosedBitgetCandles, emaArrays as buildBitgetEmaArrays };
