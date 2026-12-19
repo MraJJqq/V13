@@ -349,22 +349,26 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(!LABELS.includes(tf))return false;const instrument=instruments.find(item=>item.symbol===symbol&&item.contract===contract);if(!instrument)return false;
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=seriesKey(contract,tf);
   try{
-   // K-line cache is the first paint gate. EMA and metadata must never hold it back.
+   // Only the K-line series read is on the first-paint critical path.
    const hot=getHotSeries(key);
    const hotEma=hot?getHotEma(key,hot):null;
    const seriesPromise=hot?Promise.resolve(hot):readSeries(key);
    const metaPromise=readMeta(key).catch(()=>null);
    const cached=await seriesPromise;
    if(token!==selectionToken)return false;
-   const meta=await metaPromise;
-   if(token!==selectionToken)return false;
-   const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true);
-   if(hotEma){
-    await applyView(cached,meta,verified,token,symbol,contract,tf,hotEma);
-   }else{
-    await applyView(cached,meta,verified,token,symbol,contract,tf,null,true);
-    emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified,source:hot?"memory":"indexeddb",emaSynchronized:false});
-    // Read and validate the matching EMA snapshot only after K-line paint.
+   const verifiedMeta=null;
+   if(hotEma)await applyView(cached,verifiedMeta,false,token,symbol,contract,tf,hotEma);
+   else await applyView(cached,verifiedMeta,false,token,symbol,contract,tf,null,true);
+   emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified:false,source:hot?"memory":"indexeddb",emaSynchronized:Array.isArray(hotEma)});
+   // Metadata and EMA are hydrated after the cached K-line is already visible.
+   void metaPromise.then(meta=>{
+    if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
+    const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true);
+    const closedCount=Number.isFinite(meta?.closedCount)?meta.closedCount:0;
+    view.setHistoryStatus(symbol,closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
+    activeMeta=meta;activeVerified=verified;
+   });
+   if(!hotEma){
     void (async()=>{
      const payload=await readEma(key).catch(error=>{emit("ema-cache-read-failed",{symbol,timeframe:tf,error:String(error)});return null;});
      if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
@@ -379,14 +383,12 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
      }
     })();
    }
-   if(hotEma)emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified,source:"memory",emaSynchronized:true});
    void repairSeries(instrument,tf).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
    return true;
   }catch(error){
    if(token===selectionToken){
-    const [rows,meta]=await Promise.all([readSeries(key).catch(()=>[]),readMeta(key).catch(()=>null)]);
-    const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok);
-    await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);
+    const rows=await readSeries(key).catch(()=>[]);
+    await applyView(rows,null,false,token,symbol,contract,tf);
     emit("selection-failed",{symbol,timeframe:tf,error:String(error)});
    }
    return false;
