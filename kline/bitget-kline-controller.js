@@ -108,6 +108,12 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
      entry.signature!==emaSourceSignature(closedRows(rows,tf,now))){hotEmaCache.delete(key);return null}
   hotEmaCache.delete(key);hotEmaCache.set(key,entry);return entry.values;
  }
+ function getHotEmaForRollover(key,rows,tf,now=Date.now()+serverOffset){
+  const entry=hotEmaCache.get(key);
+  if(!entry||rows.length<2||entry.timestamps.length!==rows.length||entry.timestamps.some((timestamp,index)=>timestamp!==rows[index].t)||
+     entry.signature!==emaSourceSignature(closedRows(rows.slice(0,-1),tf,now))){hotEmaCache.delete(key);return null}
+  hotEmaCache.delete(key);hotEmaCache.set(key,entry);return entry.values;
+ }
  function setHotEma(key,rows,values,tf,now=Date.now()+serverOffset){
   hotEmaCache.delete(key);
   hotEmaCache.set(key,{timestamps:rows.map(row=>row.t),signature:emaSourceSignature(closedRows(rows,tf,now)),values});
@@ -122,9 +128,9 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    cached?.emaBuildVersion===EMA_BUILD_VERSION&&cached.signature===emaSourceSignature(closed)&&cached.closedCount===closed.length&&
    cached.values&&!valuesLengthMismatch&&!missingPeriods&&!timestampMismatch;
  }
- async function prepareEmaDisplay(key,rows,tf,token,revision,previousActiveKey){
+ async function prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract){
   const matches=()=>!destroyed&&token===selectionToken&&emaBuildVersion.get(key)===revision&&
-   current.contract===key.slice("bitget-usdt:".length).split(":")[0]&&current.timeframe===tf;
+   current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
   const now=Date.now()+serverOffset;
   const displayReady=rows.length>0&&gaps(rows,tf).length===0&&closedRows(rows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
   if(!displayReady)return;
@@ -157,7 +163,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(previousActiveKey!==key)view.setVegasEmaCandles([],{},false);
   else view.setVegasEmaCandles(rows,null,true);
   view.setHistoryStatus(symbol,check.closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(check.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
-  void prepareEmaDisplay(key,rows,tf,token,revision,previousActiveKey).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
+  void prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
   return true;
  }
  async function fetchLatest(contract,tf){return (await request("/api/v2/mix/market/candles",{symbol:contract,productType:PRODUCT,granularity:WS_INTERVALS[tf],limit:1000,kLineType:"market"})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
@@ -243,7 +249,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    if(activeToken===selectionToken&&current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
     const previousRows=activeRows,previousLatest=previousRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
     const candleRolled=latest>previousLatest;
-    const previousEma=getHotEma(key,previousRows,tf,Date.now()+serverOffset);
+    const previousEma=candleRolled?getHotEmaForRollover(key,previousRows,tf,Date.now()+serverOffset):null;
     activeKey=key;activeRows=merged;
     emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
