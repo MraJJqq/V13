@@ -131,25 +131,30 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  async function prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract){
   const matches=()=>!destroyed&&token===selectionToken&&emaBuildVersion.get(key)===revision&&
    current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
-  const now=Date.now()+serverOffset;
-  const displayReady=rows.length>0&&gaps(rows,tf).length===0&&closedRows(rows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
+  const currentRows=()=>activeKey===key&&Array.isArray(activeRows)?activeRows:rows;
+  let targetRows=currentRows(),now=Date.now()+serverOffset;
+  const displayReady=targetRows.length>0&&gaps(targetRows,tf).length===0&&closedRows(targetRows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
   if(!displayReady)return;
-  let values=getHotEma(key,rows,tf,now);
-  if(values){if(matches())view.setVegasEmaCandles(rows,values);return}
+  let values=getHotEma(key,targetRows,tf,now);
+  if(values){if(matches())view.setVegasEmaCandles(targetRows,values);return}
   const cached=await readEma(key).catch(()=>null);
   if(!matches())return;
-  if(emaCacheMatches(cached,rows,tf,now)){
-   values=cached.values;setHotEma(key,rows,values,tf,now);
-   if(matches())view.setVegasEmaCandles(rows,values);
+  targetRows=currentRows();now=Date.now()+serverOffset;
+  if(emaCacheMatches(cached,targetRows,tf,now)){
+   values=cached.values;setHotEma(key,targetRows,values,tf,now);
+   if(matches())view.setVegasEmaCandles(targetRows,values);
    return;
   }
-  const computed=emaArrays(rows,tf,now);
+  const computed=emaArrays(targetRows,tf,now);
   if(!matches())return;
   await writeEma(key,computed.signature,computed.values,computed.closed.length,computed.timestamps);
   if(!matches())return;
-  setHotEma(key,rows,computed.values,tf,now);
-  view.setVegasEmaCandles(rows,computed.values);
-  emit("ema-cache-background-ready",{symbol:current.symbol,timeframe:tf,count:rows.length,source:"rebuilt"});
+  targetRows=currentRows();now=Date.now()+serverOffset;
+  if(computed.timestamps.length!==targetRows.length||computed.timestamps.some((timestamp,index)=>timestamp!==targetRows[index].t)||
+     computed.signature!==emaSourceSignature(closedRows(targetRows,tf,now)))return;
+  setHotEma(key,targetRows,computed.values,tf,now);
+  view.setVegasEmaCandles(targetRows,computed.values);
+  emit("ema-cache-background-ready",{symbol,timeframe:tf,count:targetRows.length,source:"rebuilt"});
  }
  async function applyView(rows,meta,verified,token=selectionToken,symbol=current.symbol,contract=current.contract,tf=current.timeframe){
   const matches=()=>token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
@@ -251,7 +256,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
     const candleRolled=latest>previousLatest;
     const previousEma=candleRolled?getHotEmaForRollover(key,previousRows,tf,Date.now()+serverOffset):null;
     activeKey=key;activeRows=merged;
-    emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
+    if(candleRolled)emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
     view.setCandles(merged);
     if(candleRolled){
