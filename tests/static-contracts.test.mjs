@@ -25,7 +25,7 @@ test("timeframe wheel clears stale pending input on authoritative sync and ends 
  assert.ok(wheel.includes("clearTimeout(idle);idle=0;pendingPeriod=null;drag=false;tapCard=-1;moved=0;"));
  assert.ok(wheel.includes("cur=index;render();wake();"));
 });
-test("V13 transition starts cache selection without a fixed fade-out wait and rolls back failures",()=>{
+test("V13 symbol transition waits for outgoing fade and rolls back failures",()=>{
  const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\n}",start);
  const body=start>=0&&end>start?runtime.slice(start,end+2):"";
  assert.ok(body,"beginTransition must exist");
@@ -34,18 +34,18 @@ test("V13 transition starts cache selection without a fixed fade-out wait and ro
  const verify=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
  const fadeIn=body.lastIndexOf('app.classList.remove("is-symbol-transitioning")');
  assert.ok(fadeOut>=0&&select>fadeOut,"selection starts as soon as transition begins");
- assert.ok(!body.includes("transitionTimer=setTimeout(async()=>{"),"no fixed 1.5s pre-selection wait");
+ assert.ok(body.includes("if(symbolChanged)await new Promise(resolve=>setTimeout(resolve,1500));"),"symbol changes preserve the 1.5s outgoing fade");
  assert.ok(verify>select&&fadeIn>verify,"selection is verified before fade-in");
  assert.ok(body.includes("timeframe=previousState.timeframe"));
  assert.ok(body.includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
  assert.ok(body.includes("const restoredOk="));
 });
-test("V13 Logo preload is asynchronous and never blocks K-line visibility",()=>{
+test("V13 Logo preload synchronizes symbol transitions without delaying timeframe changes",()=>{
  assert.ok(runtime.includes("function prepareLogoSymbol(symbol)"));
  assert.ok(runtime.includes("VEGAS_LOGO_PREPARE"));
  assert.ok(runtime.includes("VEGAS_LOGO_READY"));
- assert.ok(runtime.includes("void logoReady.then(ready=>"));
- assert.ok(!runtime.includes("await logoReady"));
+ assert.ok(runtime.includes("if(symbolChanged)await logoReady;"));
+ assert.ok(runtime.includes("if(symbolChanged)await new Promise(resolve=>setTimeout(resolve,1500));"));
  assert.ok(runtime.includes("VEGAS_LOGO_COMMIT"));
  const commit=logo.slice(logo.indexOf("function commitPrepared(requestId)"),logo.indexOf("function setSymbol(symbol)"));
  assert.ok(!commit.includes("lifecycle.timeout"));
@@ -53,6 +53,7 @@ test("V13 Logo preload is asynchronous and never blocks K-line visibility",()=>{
  const prepare=logo.slice(logo.indexOf("function prepareSymbol(symbol,requestId)"),logo.indexOf("function commitPrepared(requestId)"));
  assert.ok(prepare.includes('brand.style.opacity="0"'));
  assert.ok(logo.includes("function commitPrepared(requestId)"));
+ assert.ok(logo.includes('if(symbol===current){brand.style.opacity="1";return;}'));
 });
 
 test("V13 animates symbol changes only; timeframe-only changes switch immediately",()=>{
