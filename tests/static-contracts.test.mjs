@@ -203,7 +203,7 @@ test("card initial bulk ticker failure or partial data falls back to per-contrac
  const start=runtime.indexOf("async function refreshAllCardQuotes(){"),end=runtime.indexOf("\nfunction startMarketSubscriptions",start);
  const body=runtime.slice(start,end);
  assert.ok(body.includes("let missing=[...INSTRUMENTS]"));
- assert.ok(body.includes("if(row&&publishCardQuote(item.contract,row,\"rest\"))continue;"));
+ assert.ok(body.includes('if(row&&publishCardQuote(item.contract,row,"rest"))continue;'));
  assert.ok(body.includes("missing.push(item)"));
  assert.ok(body.includes("for(let i=0;i<missing.length;i+=3)"));
  assert.ok(body.includes("missing.slice(i,i+3).map(item=>refreshCardQuote(item))"));
