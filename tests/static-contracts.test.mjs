@@ -93,7 +93,7 @@ test("cache/time integrity requires internal continuity and latest closed candle
  assert.ok(controller.includes('complete:false,integrityPending:true'));
 });
 test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
- assert.ok(controller.includes('indexedDB.open("vegas-v13-bitget-cache",3)'));
+ assert.ok(controller.includes('indexedDB.open("vegas-v13-bitget-cache",4)'));
  assert.ok(controller.includes('createObjectStore("candles"'));
  assert.ok(controller.includes('createObjectStore("meta"'));
  assert.ok(controller.includes('createObjectStore("ema"'));
@@ -241,6 +241,8 @@ test("REST scheduler bounds requests and retries transient rate-limit/server fai
 test("failed backfills persist in IndexedDB and resume after page restoration",()=>{
  assert.ok(controller.includes('createObjectStore("maintenance",{keyPath:"key"})'));
  assert.ok(controller.includes("putMaintenanceTask(instrument,tf,attempt,nextAt)"));
+ assert.ok(controller.includes('createObjectStore("leases",{keyPath:"key"})'));
+ assert.ok(controller.includes("acquireIndexedDbLease(key)"));
  assert.ok(controller.includes("readMaintenanceTasks()"));
  assert.ok(controller.includes("resumeMaintenance:resumePendingRepairs"));
  assert.ok(runtime.includes("controller.resumeMaintenance()"));
