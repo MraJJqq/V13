@@ -58,11 +58,11 @@ test("V13 Logo preload is asynchronous and never blocks K-line visibility",()=>{
 test("V13 animates symbol changes only; timeframe-only changes switch immediately",()=>{
  const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\nfunction resolveSupportedIndex",start);
  const body=runtime.slice(start,end);
- assert.ok(body.includes("if(symbolChanged){\n  app.classList.add(\\"is-symbol-transitioning\\");"));
+ assert.ok(body.includes("if(symbolChanged){\n  app.classList.add(\"is-symbol-transitioning\");"));
  assert.ok(body.includes("if(symbolChanged)await new Promise(resolve=>setTimeout(resolve,1500));"));
  assert.ok(body.includes("if(symbolChanged)await logoReady;"));
  assert.ok(body.includes("VEGAS_LOGO_COMMIT"));
- assert.ok(body.includes("if(symbolChanged){\n   app.classList.remove(\\"is-symbol-transitioning\\");"));
+ assert.ok(body.includes("if(symbolChanged){\n   app.classList.remove(\"is-symbol-transitioning\");"));
  assert.ok(body.includes("transitionActive=false;activeTarget=null;\n  const queued=queuedTarget"));
 });
 test("card WebSocket subscriptions start only after exchange contract validation filters the instrument universe",()=>{
