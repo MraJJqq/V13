@@ -120,7 +120,7 @@ function beginTransition(target){
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
  // Keep the outgoing K-line and EMA hidden until the target selection is committed.
  app.classList.add("is-symbol-transitioning");
- transitionTimer=setTimeout(async()=>{
+ void (async()=>{
   transitionTimer=null;
   if(destroyed||hidden()||run!==transitionRun)return;
   const item=targetItem,previousItem=sessionQueue[previousState.symbolIndex];
@@ -157,9 +157,14 @@ function beginTransition(target){
    else if(restoredOk&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
    return;
   }
-  // Wait for the matching Logo asset, then commit both visual layers in the same frame.
-  if(symbolChanged){await logoReady;if(destroyed||hidden()||run!==transitionRun)return;logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_COMMIT",requestId:logoPrepareSequence},location.origin);}
-  // Commit all visible state only after the controller confirms the target K-line and EMA.
+  // Logo preloading is independent: it must not hold the already-painted K-line.
+  if(symbolChanged){
+   void logoReady.then(ready=>{
+    if(ready&&!destroyed&&!hidden()&&run===transitionRun)
+     logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_COMMIT",requestId:logoPrepareSequence},location.origin);
+   });
+  }
+  // Commit visible state as soon as the target K-line cache has been painted.
   logoIndex=next.symbolIndex;
   timeframe=next.timeframe;
   try{localStorage.setItem(STORAGE,timeframe)}catch{}
@@ -177,7 +182,7 @@ function beginTransition(target){
    if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
    else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
   },1500);
- },1500);
+ })();
 }
 function resolveSupportedIndex(index,direction=1){if(!sessionQueue.length)return -1;let candidate=((index%sessionQueue.length)+sessionQueue.length)%sessionQueue.length;for(let n=0;n<sessionQueue.length;n++){if(activeUniverse.some(item=>item.symbol===sessionQueue[candidate].symbol))return candidate;candidate=(candidate+direction+sessionQueue.length)%sessionQueue.length;}return -1;}
 function requestTransition(patch){if(destroyed||hidden()||!sessionQueue.length)return;const next={...desiredTarget(),...patch};if(Object.hasOwn(patch,"symbolIndex")){next.symbolIndex=resolveSupportedIndex(next.symbolIndex,1);if(next.symbolIndex<0)return;}if(transitionActive){queuedTarget=next;return;}if(next.symbolIndex===logoIndex&&next.timeframe===timeframe)return;beginTransition(next);}
