@@ -8,6 +8,7 @@ const TIMEFRAME_MS=Object.freeze({"15m":900000,"30m":1800000,"1H":3600000,"4H":1
 let intervalMs=TIMEFRAME_MS["4H"];
 const brand=document.getElementById("logo-brand"),image=document.getElementById("logo-image"),label=document.getElementById("logo-symbol"),countdown=document.getElementById("logo-countdown");
 let current="",pending=null,transitioning=false,clockTimer=null,logoRequest=0;
+const preparedLogos=new Map();
 function apply(symbol){
  const entry=LOGOS[symbol];
  if(!entry){image.hidden=true;image.removeAttribute("src");label.textContent="";current=symbol||"";return;}
@@ -27,6 +28,27 @@ function apply(symbol){
   renderCountdown();
  };
  preload.src=src;
+}
+function prepareSymbol(symbol,requestId){
+ const entry=LOGOS[symbol];
+ if(!entry||!Number.isInteger(requestId))return;
+ const src=ROOT+entry[1]+"/"+entry[0]+".svg";
+ const preload=new Image();
+ const prepared={symbol,src,preload,ready:false,failed:false};
+ preparedLogos.set(requestId,prepared);
+ preload.onload=()=>{prepared.ready=true;window.parent.postMessage({type:"VEGAS_LOGO_READY",requestId,ready:true},location.origin);};
+ preload.onerror=()=>{prepared.failed=true;window.parent.postMessage({type:"VEGAS_LOGO_READY",requestId,ready:false},location.origin);};
+ preload.src=src;
+}
+function commitPrepared(requestId){
+ const prepared=preparedLogos.get(requestId);
+ if(!prepared)return;
+ preparedLogos.delete(requestId);
+ ++logoRequest;pending=null;transitioning=false;
+ if(prepared.ready){image.src=prepared.src;image.alt=prepared.symbol;image.hidden=false;}
+ else{image.hidden=true;image.removeAttribute("src");}
+ label.textContent=prepared.symbol;current=prepared.symbol;renderCountdown();brand.style.opacity="1";
+ for(const [id] of preparedLogos){if(id<requestId)preparedLogos.delete(id);}
 }
 function setSymbol(symbol){
  if(typeof symbol!=="string"||!symbol)return;
@@ -82,6 +104,8 @@ lifecycle.listen(window,"message",event=>{
  if(event.origin!==location.origin||event.source!==window.parent)return;
  const data=event.data;
  if(!data||typeof data!=="object")return;
+ if(data.type==="VEGAS_LOGO_PREPARE"&&typeof data.symbol==="string")prepareSymbol(data.symbol,data.requestId);
+ if(data.type==="VEGAS_LOGO_COMMIT"&&Number.isInteger(data.requestId))commitPrepared(data.requestId);
  if(data.type==="VEGAS_LOGO_SET_SYMBOL"&&typeof data.symbol==="string"&&Object.hasOwn(LOGOS,data.symbol))setSymbol(data.symbol);
  if(data.type==="VEGAS_LOGO_SET_TIMEFRAME"&&typeof data.timeframe==="string"&&Object.hasOwn(TIMEFRAME_MS,data.timeframe))setTimeframe(data.timeframe);
 });
