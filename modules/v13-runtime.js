@@ -76,13 +76,26 @@ async function refreshCardQuote(item){
 }
 async function refreshAllCardQuotes(){
  if(hidden())return;
+ let missing=[...INSTRUMENTS];
  try{
   const response=await fetch(apiBase+"/api/v2/mix/market/tickers?productType=USDT-FUTURES",{cache:"no-store",headers:{Accept:"application/json"}});
   if(!response.ok)throw new Error("Bitget tickers HTTP "+response.status);
   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
   const rows=new Map(json.data.map(row=>[row.symbol,row]));
-  for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
- }catch(error){console.warn("[V13 card initial REST]",String(error))}
+  missing=[];
+  for(const item of INSTRUMENTS){
+   const row=rows.get(item.contract);
+   if(row&&publishCardQuote(item.contract,row,"rest"))continue;
+   missing.push(item);
+  }
+ }catch(error){
+  console.warn("[V13 card initial REST]",String(error));
+ }
+ // Recover missing symbols individually, with bounded concurrency, instead of leaving blank cards.
+ for(let i=0;i<missing.length;i+=3){
+  if(hidden())return;
+  await Promise.all(missing.slice(i,i+3).map(item=>refreshCardQuote(item)));
+ }
 }
 function startMarketSubscriptions(instruments=activeUniverse){
  if(subscriptionManager)return;
