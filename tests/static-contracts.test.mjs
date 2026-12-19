@@ -208,7 +208,7 @@ test("realtime cache gaps trigger automatic repair",()=>{
 });
 test("repair failures use bounded backoff and block unsafe app reloads",()=>{
  assert.ok(controller.includes("function scheduleRepairRetry(instrument,tf)"));
- assert.ok(controller.includes("15000*2**(attempt-1)"));
+ assert.ok(controller.includes("15000*2**Math.min(attempt-1,6)"));
  assert.ok(controller.includes("retryTimers.size>0"));
  assert.ok(controller.includes("backfillRetryPending:retryTimers.size>0"));
 });
