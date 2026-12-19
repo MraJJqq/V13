@@ -118,21 +118,20 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  async function readEma(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("ema","readonly").objectStore("ema").get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}
  async function writeEma(key,signature,values,closedCount,timestamps){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("ema","readwrite");tx.objectStore("ema").put({key,signature,values,closedCount,timestamps,emaBuildVersion:EMA_BUILD_VERSION,updatedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
  const hotEmaCache=new Map();
- function getHotEma(key,rows,tf,now=Date.now()+serverOffset){
+ function getHotEma(key,rows){
   const entry=hotEmaCache.get(key);
-  if(!entry||entry.timestamps.length!==rows.length||entry.timestamps.some((timestamp,index)=>timestamp!==rows[index].t)||
-     entry.signature!==emaSourceSignature(closedRows(rows,tf,now))){hotEmaCache.delete(key);return null}
+  if(!entry||entry.rows!==rows){if(entry)hotEmaCache.delete(key);return null}
   hotEmaCache.delete(key);hotEmaCache.set(key,entry);return entry.values;
  }
  function getHotEmaForRollover(key,rows,tf,now=Date.now()+serverOffset){
   const entry=hotEmaCache.get(key);
-  if(!entry||rows.length<2||entry.timestamps.length!==rows.length||entry.timestamps.some((timestamp,index)=>timestamp!==rows[index].t)||
-     entry.signature!==emaSourceSignature(closedRows(rows.slice(0,-1),tf,now))){hotEmaCache.delete(key);return null}
+  if(!entry||entry.rows!==rows||rows.length<2||
+     entry.signature!==emaSourceSignature(closedRows(rows.slice(0,-1),tf,now))){if(entry)hotEmaCache.delete(key);return null}
   hotEmaCache.delete(key);hotEmaCache.set(key,entry);return entry.values;
  }
  function setHotEma(key,rows,values,tf,now=Date.now()+serverOffset){
   hotEmaCache.delete(key);
-  hotEmaCache.set(key,{timestamps:rows.map(row=>row.t),signature:emaSourceSignature(closedRows(rows,tf,now)),values});
+  hotEmaCache.set(key,{rows,signature:emaSourceSignature(closedRows(rows,tf,now)),values});
   while(hotEmaCache.size>8)hotEmaCache.delete(hotEmaCache.keys().next().value);
  }
  function emaCacheMatches(cached,rows,tf,now){
@@ -149,10 +148,12 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
   const currentRows=()=>activeKey===key&&Array.isArray(activeRows)?activeRows:rows;
   let targetRows=currentRows(),now=Date.now()+serverOffset;
+  // Match the backup repository: an unchanged hot K-line array owns its EMA array.
+  // This O(1) identity check must run before any full-history integrity/signature scan.
+  let values=getHotEma(key,targetRows);
+  if(values){if(matches())view.setVegasEmaCandles(targetRows,values);return}
   const displayReady=targetRows.length>0&&gaps(targetRows,tf).length===0&&closedRows(targetRows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
   if(!displayReady)return;
-  let values=getHotEma(key,targetRows,tf,now);
-  if(values){if(matches())view.setVegasEmaCandles(targetRows,values);return}
   const cached=await readEma(key).catch(()=>null);
   if(!matches())return;
   targetRows=currentRows();now=Date.now()+serverOffset;
@@ -178,13 +179,14 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   const key=seriesKey(contract,tf),previousActiveKey=activeKey;
   activeKey=key;activeRows=rows;activeMeta=meta;activeVerified=verified;
   setHotSeries(key,rows);if(meta)touchCache(hotMetaCache,key,meta);
-  const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
+  const revision=(emaBuildVersion.get(key)||0)+1;
   emaBuildVersion.set(key,revision);
   // K-line cache is the first display source; EMA verification/rebuild never blocks it.
   view.setCandles(rows);
   if(previousActiveKey!==key)view.setVegasEmaCandles([],{},false);
   else view.setVegasEmaCandles(rows,null,true);
-  view.setHistoryStatus(symbol,check.closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(check.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
+  const closedCount=Number.isFinite(meta?.closedCount)?meta.closedCount:0;
+  view.setHistoryStatus(symbol,closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
   void prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
   return true;
  }
@@ -245,9 +247,20 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(!LABELS.includes(tf))return false;const instrument=instruments.find(item=>item.symbol===symbol&&item.contract===contract);if(!instrument)return false;
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=seriesKey(contract,tf);
   try{
-   const [cached,meta]=await Promise.all([readSeries(key),readMeta(key)]);if(token!==selectionToken)return false;
-   const quick=integrity(cached,tf,Date.now()+serverOffset),verified=Boolean(meta?.historyBoundaryReached&&quick.ok);
-   await applyView(cached,meta,verified,token,symbol,contract,tf);if(token!==selectionToken)return false;emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified});
+   // Match the backup cache-first handoff: display a hot K-line snapshot immediately,
+   // without waiting for metadata or running a full-history integrity scan.
+   const hot=getHotSeries(key);
+   const metaPromise=readMeta(key).catch(()=>null);
+   const cached=hot||await readSeries(key);
+   if(token!==selectionToken)return false;
+   const immediateMeta=hot?getHotMeta(key):null;
+   await applyView(cached,immediateMeta||null,false,token,symbol,contract,tf);
+   emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified:false,source:hot?"memory":"indexeddb"});
+   const meta=await metaPromise;
+   if(token!==selectionToken)return false;
+   const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true);
+   activeMeta=meta;
+   view.setHistoryStatus(symbol,Number.isFinite(meta?.closedCount)?meta.closedCount:0,verified,verified?(meta.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
    void repairSeries(instrument,tf).then(async rows=>{
     if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
     const latestMeta=await readMeta(key);await applyView(rows,latestMeta,Boolean(latestMeta?.historyBoundaryReached),token,symbol,contract,tf);
