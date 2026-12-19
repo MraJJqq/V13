@@ -98,7 +98,7 @@ function startMarketSubscriptions(){
 }
 function clearRotationTimers(){if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}if(transitionTimer!==null){clearTimeout(transitionTimer);transitionTimer=null;}}
 function desiredTarget(){return queuedTarget||activeTarget||{symbolIndex:logoIndex,timeframe};}
-function beginTransition(target){
+async function beginTransition(target){
  if(destroyed||hidden())return;
  const next={symbolIndex:target.symbolIndex,timeframe:target.timeframe};
  if(next.symbolIndex===logoIndex&&next.timeframe===timeframe){scheduleSymbolRotation();return;}
