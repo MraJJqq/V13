@@ -45,7 +45,8 @@ test("V13 coordinates Logo preload and commit with the K-line transition",()=>{
  assert.ok(runtime.includes("VEGAS_LOGO_READY"));
  assert.ok(runtime.includes("await logoReady"));
  assert.ok(runtime.includes("VEGAS_LOGO_COMMIT"));
- assert.ok(!logo.includes("setTimeout(()=>{\n  const next=pending"));
+ const commit=logo.slice(logo.indexOf("function commitPrepared(requestId)"),logo.indexOf("function setSymbol(symbol)"));
+ assert.ok(!commit.includes("lifecycle.timeout"));
  assert.ok(logo.includes("function prepareSymbol(symbol,requestId)"));
  assert.ok(logo.includes("function commitPrepared(requestId)"));
 });
