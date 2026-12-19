@@ -139,6 +139,15 @@ test("EMA is calculated from closed candles only and seeded from earliest availa
  assert.ok(controller.includes("calculateVegasEma(closed)"));
  assert.ok(controller.includes("meta?.historyBoundaryReached"));
 });
+test("Bitget REST requests are prioritized and cache writes are coordinated across tabs",()=>{
+ assert.ok(controller.includes("const REST_CONCURRENCY=3"));
+ assert.ok(controller.includes("function scheduleRestRequest(dedupeKey,priority,run)"));
+ assert.ok(controller.includes('request("/api/v2/mix/market/candles"'));
+ assert.ok(controller.includes('"latest",seriesKey(contract,tf)'));
+ assert.ok(controller.includes("async function withSeriesWriteLock(key,work)"));
+ assert.ok(controller.includes('locks.request("vegas-v13-bitget-series:"+key'));
+ assert.ok(controller.includes("return withSeriesWriteLock(key,async()=>"));
+});
 test("REST and WebSocket writes are ordered by source timestamps",()=>{
  assert.ok(controller.includes("Number(old.sourceTime||0)<=sourceTime"));
  assert.ok(controller.includes("const requestStartedAt=Date.now()+serverOffset"));
@@ -193,7 +202,7 @@ test("realtime cache gaps trigger automatic repair",()=>{
  assert.ok(controller.includes('emit("realtime-gap"'));
  assert.ok(controller.includes('await repairSeries(instrument,tf)'));
  assert.ok(runtime.includes("controller.ingestRealtime(contract,tf,rows,meta)"));
- assert.ok(runtime.includes("void controller.repairUniverse({skipActive:false,instruments:activeUniverse})"));
+ assert.ok(runtime.includes("void controller.resyncLatest().catch(error=>console.warn(\"[V13 Bitget resync]\",error))"));
 });
 test("repair failures use bounded backoff and block unsafe app reloads",()=>{
  assert.ok(controller.includes("function scheduleRepairRetry(instrument,tf)"));
