@@ -184,7 +184,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   // Commit a matched cached K-line + EMA snapshot together. Cold/missing EMA repair
   // remains background work and never delays the cached K-line display.
   view.setCandles(rows);
-  if(Array.isArray(cachedEmaValues)&&matches()){
+  if(cachedEmaValues&&typeof cachedEmaValues==="object"&&matches()){
    setHotEma(key,rows,cachedEmaValues,tf,Date.now()+serverOffset);
    view.setVegasEmaCandles(rows,cachedEmaValues);
    emit("ema-cache-display-ready",{symbol,timeframe:tf,count:rows.length,source:"selection-cache",synchronized:true});
