@@ -39,6 +39,16 @@ test("V13 transition commits all targets after fade-out and rolls back failed se
  assert.ok(body.includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
  assert.ok(body.includes("const restoredOk="));
 });
+test("V13 coordinates Logo preload and commit with the K-line transition",()=>{
+ assert.ok(runtime.includes("function prepareLogoSymbol(symbol)"));
+ assert.ok(runtime.includes("VEGAS_LOGO_PREPARE"));
+ assert.ok(runtime.includes("VEGAS_LOGO_READY"));
+ assert.ok(runtime.includes("await logoReady"));
+ assert.ok(runtime.includes("VEGAS_LOGO_COMMIT"));
+ assert.ok(!logo.includes("setTimeout(()=>{\n  const next=pending"));
+ assert.ok(logo.includes("function prepareSymbol(symbol,requestId)"));
+ assert.ok(logo.includes("function commitPrepared(requestId)"));
+});
 test("V13 restores the V11 modular UI shell",async()=>{
  for(const token of ['id="kline-host"','id="logo-frame"','id="timeframe-frame"','id="rolling-cards-frame"','modules/v13-runtime.js','app-update.js'])assert.ok(index.includes(token));
  for(const file of ["cards/rolling-cards.js","cards/rolling-cards.css","modules/logo/logo.js","modules/drawing-tools/v9-drawing-tools.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","assets/css/full-screen-dynamic.css"])await access(path.join(root,file));
