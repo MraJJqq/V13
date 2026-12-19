@@ -13,7 +13,7 @@ const logo=await read("modules/logo/logo.js");
 const wheel=await read("modules/timeframe-switch/index.html");
 const index=await read("index.html");
 test("all JavaScript modules parse",async()=>{
- const files=["modules/v13-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","modules/shared/config.js","modules/shared/universe-v13.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
+ const files=["modules/v13-runtime.js","app-update.js","service-worker.js","modules/shared/instrument-catalog.js","cards/bitget-card-ticker.js","modules/shared/config.js","modules/shared/universe-v13.js","modules/shared/lifecycle.js","modules/shared/page-lifecycle-v9.js","modules/logo/logo.js","cards/rolling-cards.js","modules/drawing-tools/v9-drawing-tools.js","modules/kline-rotation-pause.js","kline/bitget-kline-controller.js","kline/bitget-websocket-subscriptions.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","kline/ema-engine.js","kline/v9-viewport-state.js"];
  for(const file of files){const result=spawnSync(process.execPath,["--check",path.join(root,file)],{encoding:"utf8"});assert.equal(result.status,0,file+": "+result.stderr);}
 });
 test("embedded timeframe script parses",()=>{
@@ -216,7 +216,8 @@ test("card prices use native ticker pushes with REST initialization and stale fa
  assert.ok(ws.includes('channel:"ticker"'));
  assert.ok(ws.includes('if(channel==="ticker")'));
  assert.ok(runtime.includes('onTicker:(contract,row)=>publishCardQuote(contract,row)'));
- assert.ok(runtime.includes("window.updateQuotes([[item.index,last,open]])"));
+ assert.ok(runtime.includes("window.updateQuotes([[item.index,quote.last,quote.open]])"));
+ assert.ok(runtime.includes("normalizeBitgetCardTicker(contract,row)"));
  assert.ok(runtime.includes("/api/v2/mix/market/tickers?productType=USDT-FUTURES"));
  assert.ok(runtime.includes("async function refreshCardQuote(item)"));
  assert.ok(runtime.includes("cardWsTickerAt"));
@@ -309,4 +310,21 @@ test("README documents the configured V13 native intervals",async()=>{
  const readme=await read("README.md");
  assert.ok(readme.includes("15m, 30m, 1H, 4H and D"));
  assert.ok(!readme.includes("1H, 4H, 6H and 1D"));
+});
+
+test("Bitget card ticker normalization rejects invalid prices and normalizes missing open values",async()=>{
+ const {normalizeBitgetCardTicker}=await import("../cards/bitget-card-ticker.js");
+ assert.deepEqual(normalizeBitgetCardTicker("BTCUSDT",{lastPr:"100",open24h:"90"}),{contract:"BTCUSDT",last:100,open:90});
+ assert.deepEqual(normalizeBitgetCardTicker("BTCUSDT",{lastPr:"100"}),{contract:"BTCUSDT",last:100,open:null});
+ assert.equal(normalizeBitgetCardTicker("BTCUSDT",{lastPr:"0",open24h:"90"}),null);
+});
+test("card quote cache batches rapid updates into a single IndexedDB transaction",async()=>{
+ const cache=await read("modules/card-quote-cache.js");
+ assert.ok(cache.includes("pendingWrites = new Map()"));
+ assert.ok(cache.includes("setTimeout(() => { flushTimer = null; void flushCardQuoteWrites(); }, 500)"));
+ assert.ok(cache.includes("for (const item of batch) store.put(item.row)"));
+});
+test("card updates clear a stale open price when the new ticker has no valid open value",async()=>{
+ const cards=await read("cards/rolling-cards.js");
+ assert.ok(cards.includes("open[i]=Number.isFinite(q[2])&&q[2]>0?q[2]:0"));
 });
