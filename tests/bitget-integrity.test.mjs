@@ -43,18 +43,17 @@ test("unfinished candle is excluded from EMA input but carries the last closed E
 
 test("EMA cache display is independent of exchange history-boundary proof", async () => {
  const source=await readFile(new URL("../kline/bitget-kline-controller.js",import.meta.url),"utf8");
+ const prepare=source.match(/async function prepareEmaDisplay\([\s\S]*?\n \}/);
  const apply=source.match(/async function applyView\([\s\S]*?\n \}/);
+ assert.ok(prepare,"prepareEmaDisplay must exist");
  assert.ok(apply,"applyView must exist");
- assert.match(apply[0],/displayCacheReady=rows\.length>0&&gaps\(rows,tf\)\.length===0/);
- assert.match(apply[0],/displayClosed\.length>=Math\.min\(\.\.\.EMA_DEFS\.map/);
- assert.match(apply[0],/cached\.signature===emaSourceSignature\(displayClosed\)/);
- assert.match(apply[0],/cached\.closedCount===displayClosed\.length/);
- assert.match(apply[0],/if\(cacheMatches\)/);
- assert.match(apply[0],/else if\(displayCacheReady\)/,
+ assert.match(prepare[0],/displayReady=targetRows\.length>0&&gaps\(targetRows,tf\)\.length===0/);
+ assert.match(prepare[0],/closedRows\(targetRows,tf,now\)\.length>=Math\.min/);
+ assert.match(prepare[0],/emaCacheMatches\(cached,targetRows,tf,now\)/);
+ assert.match(prepare[0],/if\(emaCacheMatches/);
+ assert.match(prepare[0],/emaArrays\(targetRows,tf,now\)/,
   "EMA cache rebuild must depend on local cache readiness, not latest-tail verification");
- assert.match(apply[0],/view\.setVegasEmaCandles\(rows,cached\.values\)/);
- assert.match(apply[0],/previousActiveKey===key/,
-  "stale EMA values may be preserved only for the same selected series");
+ assert.match(prepare[0],/view\.setVegasEmaCandles\(targetRows,values\)/);
  assert.match(apply[0],/Boolean\(verified&&meta\?\.historyBoundaryReached\)/,
   "history proof remains separate from local EMA display eligibility");
 });
@@ -77,15 +76,15 @@ test("timeframe-only switch skips full K-line fade while symbol switch retains i
  assert.match(transition[0],/app\.classList\.add\("is-symbol-transitioning"\)/);
 });
 
-test("K-line and EMA are committed together after the paired EMA cache read", async () => {
+test("cached K-lines paint before EMA verification or rebuild", async () => {
  const source=await readFile(new URL("../kline/bitget-kline-controller.js",import.meta.url),"utf8");
  const apply=source.match(/async function applyView\([\s\S]*?\n \}/);
  assert.ok(apply,"applyView must exist");
- const cacheRead=apply[0].indexOf("await readEma(key)");
  const candleCommit=apply[0].indexOf("view.setCandles(rows)");
- const emaCommit=apply[0].indexOf("view.setVegasEmaCandles(rows,");
- assert.ok(cacheRead>=0&&candleCommit>cacheRead&&emaCommit>candleCommit,
-  "the new K-line snapshot must not paint before its matching EMA cache is ready");
+ const backgroundPrepare=apply[0].indexOf("prepareEmaDisplay(");
+ assert.ok(candleCommit>=0&&backgroundPrepare>candleCommit,
+  "cached K-lines must render before background EMA preparation");
+ assert.doesNotMatch(apply[0],/await readEma\(key\)/);
 });
 
 test("EMA arrays retain exact candle timestamp alignment",()=>{

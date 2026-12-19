@@ -86,10 +86,30 @@ test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
  assert.ok(controller.includes("values.length!==requiredLength"));
  assert.ok(controller.includes("emaBuildVersion"));
 });
-test("EMA view updates merge the latest persisted candles and retain timestamp-matched EMA while history is incomplete",()=>{
- assert.ok(controller.includes("const key=seriesKey(contract,tf),persistedRows=await readSeries(key).catch(()=>[]);"));
- assert.ok(controller.includes("rows=merge(rows,persistedRows);"));
+test("K-line cache displays immediately while EMA cache verification and rebuild run in the background",()=>{
+ const apply=controller.slice(controller.indexOf("async function applyView("),controller.indexOf("async function fetchLatest("));
+ assert.ok(apply.indexOf("view.setCandles(rows)")>=0);
+ assert.ok(apply.indexOf("view.setCandles(rows)")<apply.indexOf("prepareEmaDisplay("));
+ assert.ok(!apply.includes("await readEma("));
+ assert.ok(controller.includes("const hotEmaCache=new Map()"));
+ assert.ok(controller.includes("async function prepareEmaDisplay("));
+ assert.ok(controller.includes("emaCacheMatches(cached,targetRows,tf,now)"));
  assert.ok(controller.includes("view.setVegasEmaCandles(rows,null,true);"));
+});
+test("newly closed candles update EMA incrementally from the previous closed EMA",()=>{
+ assert.ok(controller.includes("advanceEmaValue, seedEmaValue"));
+ assert.ok(controller.includes("function incrementalEmaArrays("));
+ assert.ok(controller.includes("getHotEmaForRollover(key,previousRows,tf"));
+ assert.ok(controller.includes("setHotEma(key,merged,computed.values,tf,now)"));
+ const live=controller.slice(controller.indexOf('const sourceTime=Number(streamMeta.pushTime)'),controller.indexOf('function ingestRealtime(contract'));
+ assert.ok(live.includes("if(candleRolled)emaBuildVersion.set"));
+});
+test("bounded hot K-line and metadata caches avoid repeated IndexedDB reads on carousel switches",()=>{
+ assert.ok(controller.includes("const hotSeriesCache=new Map(),hotMetaCache=new Map()"));
+ assert.ok(controller.includes("function getHotSeries(key)"));
+ assert.ok(controller.includes("const hot=getHotSeries(key);if(hot)return hot;"));
+ assert.ok(controller.includes("setHotSeries(key,rows)"));
+ assert.ok(controller.includes("new BroadcastChannel(\"vegas-v13-bitget-cache-v1\")"));
 });
 test("EMA is calculated from closed candles only and seeded from earliest available history",()=>{
  assert.ok(controller.includes("function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}"));
@@ -100,7 +120,7 @@ test("REST and WebSocket writes are ordered by source timestamps",()=>{
  assert.ok(controller.includes("Number(old.sourceTime||0)<=sourceTime"));
  assert.ok(controller.includes("const requestStartedAt=Date.now()+serverOffset"));
  assert.ok(controller.includes("Number(streamMeta.pushTime)||Date.now()+serverOffset"));
- assert.ok(controller.includes("tx.oncomplete=()=>resolve(accepted)"));
+ assert.ok(controller.includes("tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)}"));
  assert.ok(controller.includes("merge(activeRows,rows)"));
  assert.ok(controller.includes("const job=previous.catch(()=>{}).then(()=>ingestRealtimeNow(contract,tf,incoming,streamMeta))"));
  assert.ok(controller.includes("universeRepairAgain=options"));
@@ -108,7 +128,7 @@ test("REST and WebSocket writes are ordered by source timestamps",()=>{
 test("live K-line rendering is not blocked by IndexedDB persistence or full-history scans",()=>{
  const live=controller.slice(controller.indexOf('const sourceTime=Number(streamMeta.pushTime)'),controller.indexOf('function ingestRealtime(contract'));
  assert.ok(live.indexOf("view.setCandles(merged)")<live.indexOf("const persistence=writeRows("));
- assert.ok(live.includes("writeRows(key,rows,\"websocket\",sourceTime).catch"));
+ assert.ok(live.includes("writeRows(key,rows,\"websocket\",sourceTime).then(()=>{if(activeKey===key)setHotSeries(key,activeRows)}).catch"));
  assert.ok(!live.includes("await applyView("));
  assert.ok(!live.includes("await readSeries(key)"));
 });
