@@ -267,7 +267,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   view.setVegasEmaCandles(targetRows,computed.values);
   emit("ema-cache-background-ready",{symbol,timeframe:tf,count:targetRows.length,source:"rebuilt"});
  }
- async function applyView(rows,meta,verified,token=selectionToken,symbol=current.symbol,contract=current.contract,tf=current.timeframe,cachedEmaValues=null){
+ async function applyView(rows,meta,verified,token=selectionToken,symbol=current.symbol,contract=current.contract,tf=current.timeframe,cachedEmaValues=null,deferEma=false){
   const matches=()=>token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
   if(!matches())return false;
   const key=seriesKey(contract,tf),previousActiveKey=activeKey;
@@ -285,7 +285,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   }else{
    if(previousActiveKey!==key)view.setVegasEmaCandles([],{},false);
    else view.setVegasEmaCandles(rows,null,true);
-   void prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
+   if(!deferEma)void prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
   }
   const closedCount=Number.isFinite(meta?.closedCount)?meta.closedCount:0;
   view.setHistoryStatus(symbol,closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
@@ -349,28 +349,48 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(!LABELS.includes(tf))return false;const instrument=instruments.find(item=>item.symbol===symbol&&item.contract===contract);if(!instrument)return false;
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=seriesKey(contract,tf);
   try{
-   // Match Vegas-Backup: load K-line and its EMA display cache concurrently,
-   // then commit the matching snapshot in one view handoff.
+   // K-line cache is the first paint gate. EMA and metadata must never hold it back.
    const hot=getHotSeries(key);
    const hotEma=hot?getHotEma(key,hot):null;
    const seriesPromise=hot?Promise.resolve(hot):readSeries(key);
-   const emaPromise=hotEma?Promise.resolve({values:hotEma,source:"memory"}):readEma(key).then(cached=>({cached,source:"indexeddb"})).catch(error=>{
-    emit("ema-cache-read-failed",{symbol,timeframe:tf,error:String(error)});
-    return null;
-   });
    const metaPromise=readMeta(key).catch(()=>null);
-   const [cached,emaPayload]=await Promise.all([seriesPromise,emaPromise]);
+   const cached=await seriesPromise;
    if(token!==selectionToken)return false;
    const meta=await metaPromise;
    if(token!==selectionToken)return false;
-   const now=Date.now()+serverOffset;
-   const cachedEmaValues=emaPayload?.values||(emaPayload?.cached&&emaCacheMatches(emaPayload.cached,cached,tf,now)?emaPayload.cached.values:null);
    const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true);
-   await applyView(cached,meta,verified,token,symbol,contract,tf,cachedEmaValues);
-   emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified,source:hot?"memory":"indexeddb",emaSynchronized:Array.isArray(cachedEmaValues)});
+   if(hotEma){
+    await applyView(cached,meta,verified,token,symbol,contract,tf,hotEma);
+   }else{
+    await applyView(cached,meta,verified,token,symbol,contract,tf,null,true);
+    emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified,source:hot?"memory":"indexeddb",emaSynchronized:false});
+    // Read and validate the matching EMA snapshot only after K-line paint.
+    void (async()=>{
+     const payload=await readEma(key).catch(error=>{emit("ema-cache-read-failed",{symbol,timeframe:tf,error:String(error)});return null;});
+     if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
+     const now=Date.now()+serverOffset;
+     if(payload&&emaCacheMatches(payload,cached,tf,now)){
+      setHotEma(key,cached,payload.values,tf,now);
+      view.setVegasEmaCandles(cached,payload.values);
+      emit("ema-cache-display-ready",{symbol,timeframe:tf,count:cached.length,source:"selection-cache",synchronized:true});
+     }else{
+      const revision=emaBuildVersion.get(key)||0;
+      void prepareEmaDisplay(key,cached,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
+     }
+    })();
+   }
+   if(hotEma)emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified,source:"memory",emaSynchronized:true});
    void repairSeries(instrument,tf).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
    return true;
-  }catch(error){if(token===selectionToken){const [rows,meta]=await Promise.all([readSeries(key).catch(()=>[]),readMeta(key).catch(()=>null)]);const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok);await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
+  }catch(error){
+   if(token===selectionToken){
+    const [rows,meta]=await Promise.all([readSeries(key).catch(()=>[]),readMeta(key).catch(()=>null)]);
+    const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok);
+    await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);
+    emit("selection-failed",{symbol,timeframe:tf,error:String(error)});
+   }
+   return false;
+  }
  }
  async function ingestRealtimeNow(contract,tf,incoming,streamMeta={}){
   if(destroyed||!LABELS.includes(tf)||!Array.isArray(incoming)||!incoming.length)return;
