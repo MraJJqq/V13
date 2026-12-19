@@ -107,16 +107,36 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  if(hotCacheChannel)hotCacheChannel.onmessage=event=>{const key=event.data?.key;if(typeof key==="string"){hotSeriesCache.delete(key);hotMetaCache.delete(key);hotEmaCache.delete(key)}};
  function invalidateHotCaches(key){hotSeriesCache.delete(key);hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}}
  const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V13 Bitget state]",error)}};
- const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v13-bitget-cache",2);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
+ const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v13-bitget-cache",3);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});if(!d.objectStoreNames.contains("maintenance"))d.createObjectStore("maintenance",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
  async function request(path,params={},signal,priority="history",key="global"){
   const url=new URL(API+path);for(const [name,value] of Object.entries(params))if(value!==undefined&&value!==null)url.searchParams.set(name,String(value));
   const dedupeKey=String(key)+"|"+url.href;
   return scheduleRestRequest(dedupeKey,priority,async()=>{
-   diagnostics.restRequests++;
-   const response=await fetch(url,{cache:"no-store",signal,headers:{Accept:"application/json"}});
-   if(!response.ok)throw new Error("Bitget HTTP "+response.status);
-   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget API "+(json.code||"invalid")+" "+(json.msg||""));
-   return json.data;
+   let lastError;
+   for(let attempt=0;attempt<5;attempt++){
+    const aborter=new AbortController(),timeout=setTimeout(()=>aborter.abort(new Error("Bitget REST request timeout after 15000ms")),15000);
+    const forwardAbort=()=>aborter.abort(signal.reason||new Error("Bitget REST request aborted"));
+    if(signal?.aborted)forwardAbort();else signal?.addEventListener("abort",forwardAbort,{once:true});
+    try{
+     diagnostics.restRequests++;
+     const response=await fetch(url,{cache:"no-store",signal:aborter.signal,headers:{Accept:"application/json"}});
+     if(!response.ok){
+      const error=new Error("Bitget HTTP "+response.status);error.status=response.status;
+      if(!(response.status===408||response.status===429||response.status>=500)||attempt===4)throw error;
+      const retryAfter=response.headers.get("Retry-After");
+      const wait=retryAfter?(Number.isFinite(Number(retryAfter))?Number(retryAfter)*1000:Math.max(0,Date.parse(retryAfter)-Date.now())):Math.min(15000,800*2**attempt);
+      await delay(Math.min(30000,Math.max(250,wait)));continue;
+     }
+     const json=await response.json();
+     if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget API "+(json.code||"invalid")+" "+(json.msg||""));
+     return json.data;
+    }catch(error){
+     lastError=error;
+     if(signal?.aborted||attempt===4||(error?.status&&error.status!==408&&error.status!==429&&error.status<500))throw error;
+     await delay(Math.min(12000,500*2**attempt));
+    }finally{clearTimeout(timeout);signal?.removeEventListener("abort",forwardAbort);}
+   }
+   throw lastError||new Error("Bitget REST request failed");
   });
  }
  async function retry(fn,attempts=4){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
@@ -143,10 +163,22 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  }
  async function writeMeta(key,value){return withSeriesWriteLock(key,async()=>{const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("meta","readwrite"),store=tx.objectStore("meta"),request=store.get(key);request.onsuccess=()=>store.put({...request.result,...value,key});tx.oncomplete=()=>{hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}resolve()};tx.onerror=()=>reject(tx.error);});});}
  async function markIncomplete(key){await writeMeta(key,{complete:false,integrityPending:true,checkedAt:Date.now()});}
+ async function putMaintenanceTask(instrument,tf,attempt,nextAt){
+  const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("maintenance","readwrite");tx.objectStore("maintenance").put({key:seriesKey(instrument.contract,tf),contract:instrument.contract,timeframe:tf,attempt,nextAt,updatedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+ }
+ async function deleteMaintenanceTask(key){
+  const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("maintenance","readwrite");tx.objectStore("maintenance").delete(key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+ }
+ async function readMaintenanceTasks(){
+  const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("maintenance","readonly").objectStore("maintenance").getAll();r.onsuccess=()=>resolve(r.result||[]);r.onerror=()=>reject(r.error);});
+ }
  function scheduleRepairRetry(instrument,tf){
-  const key=seriesKey(instrument.contract,tf);if(destroyed||isHidden()||retryTimers.has(key))return;
-  const attempt=(retryAttempts.get(key)||0)+1;if(attempt>5){emit("repair-retry-exhausted",{symbol:instrument.symbol,timeframe:tf});return;}
-  retryAttempts.set(key,attempt);const wait=Math.min(5*60*1000,15000*2**(attempt-1));
+  const key=seriesKey(instrument.contract,tf);if(destroyed)return;
+  const attempt=(retryAttempts.get(key)||0)+1;retryAttempts.set(key,attempt);
+  const wait=Math.min(15*60*1000,15000*2**Math.min(attempt-1,6)),nextAt=Date.now()+wait;
+  void putMaintenanceTask(instrument,tf,attempt,nextAt).catch(error=>emit("maintenance-task-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)}));
+  if(isHidden()){emit("repair-retry-persisted",{symbol:instrument.symbol,timeframe:tf,attempt,nextAt});return;}
+  if(retryTimers.has(key))return;
   const timer=setTimeout(()=>{retryTimers.delete(key);if(destroyed||isHidden())return;void repairSeries(instrument,tf).catch(()=>{});},wait);
   retryTimers.set(key,timer);emit("repair-retry-scheduled",{symbol:instrument.symbol,timeframe:tf,attempt,wait});
  }
@@ -286,7 +318,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    const closed=closedRows(rows,tf,Date.now()+serverOffset);
    await writeMeta(key,{complete,historyBoundaryReached,historyBarsAvailable:rows.length,closedCount:closed.length,emaReady:closed.length>=676,checkedAt:Date.now(),gapCount:result.gaps.length,misalignedCount:result.misaligned,latest:result.latest,expected:result.expected,lag:result.lag,pages:pageCount,integrityPending:false});
    if(!complete)throw new Error("完整性未通过：gap="+result.gaps.length+" misaligned="+result.misaligned+" lag="+result.lag+" pages="+pageCount+" historyBoundary="+historyBoundaryReached);
-   const retryTimer=retryTimers.get(key);if(retryTimer){clearTimeout(retryTimer);retryTimers.delete(key);}retryAttempts.delete(key);
+   const retryTimer=retryTimers.get(key);if(retryTimer){clearTimeout(retryTimer);retryTimers.delete(key);}retryAttempts.delete(key);await deleteMaintenanceTask(key);
    if(current.symbol===instrument.symbol&&current.contract===instrument.contract&&current.timeframe===tf){await applyView(rows,await readMeta(key),true,requestSelectionToken,instrument.symbol,instrument.contract,tf);emit("series-complete",{symbol:instrument.symbol,timeframe:tf,count:rows.length,historyBoundaryReached});}
    return rows;
   })().catch(error=>{diagnostics.repairFailures++;emit("repair-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)});scheduleRepairRetry(instrument,tf);throw error;}).finally(()=>repairing.delete(key));
@@ -377,8 +409,22 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   universeRepairPromise=job;return job;
  }
  async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of LABELS){const key=seriesKey(item.contract,tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:item.contract,timeframe:tf,count:rows.length,integrity:integrity(rows,tf,Date.now()+serverOffset),meta});}return {source:"Bitget USDT-FUTURES",serverOffset,diagnostics,series:entries};}
- async function initialize(){try{await syncServerTime();initialized=true;return true;}catch(error){initialized=true;emit("server-time-unavailable",{error:String(error)});return false;}}
+ async function resumePendingRepairs(){
+  const tasks=await readMaintenanceTasks().catch(error=>{emit("maintenance-task-read-failed",{error:String(error)});return [];});
+  for(const task of tasks){
+   const instrument=instruments.find(item=>item.contract===task.contract);
+   if(!instrument||!LABELS.includes(task.timeframe))continue;
+   retryAttempts.set(task.key,Math.max(0,Number(task.attempt)||0));
+   if(isHidden()||destroyed)continue;
+   if(retryTimers.has(task.key))continue;
+   const wait=Math.max(0,Math.min(15*60*1000,(Number(task.nextAt)||Date.now())-Date.now()));
+   const timer=setTimeout(()=>{retryTimers.delete(task.key);if(!destroyed&&!isHidden())void repairSeries(instrument,task.timeframe).catch(()=>{});},wait);
+   retryTimers.set(task.key,timer);
+  }
+  return tasks.length;
+ }
+ async function initialize(){try{await syncServerTime();initialized=true;const pending=await resumePendingRepairs();emit("maintenance-restored",{pending});return true;}catch(error){initialized=true;emit("server-time-unavailable",{error:String(error)});return false;}}
  function destroy(){destroyed=true;selectionToken++;for(const timer of retryTimers.values())clearTimeout(timer);retryTimers.clear();for(const job of repairing.values())void job.catch(()=>{});hotCacheChannel?.close();hotSeriesCache.clear();hotMetaCache.clear();hotEmaCache.clear();}
- return Object.freeze({initialize,select,ingestRealtime,resyncLatest,repairUniverse,repairSeries,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:false,maintenanceSuspended:isHidden(),destroyed});}});
+ return Object.freeze({initialize,select,ingestRealtime,resyncLatest,repairUniverse,repairSeries,exportDiagnostics,destroy,get state(){return Object.freeze({...current,serverOffset,rows:activeRows.length,verified:activeVerified});},get serverOffset(){return serverOffset;},get maintenanceState(){const running=repairing.size>0||ingestQueues.size>0||Boolean(universeRepairPromise);return Object.freeze({known:true,backfillRunning:!initialized||running,backfillRetryPending:retryTimers.size>0,maintenanceRunning:running,maintenancePending:retryTimers.size>0,maintenanceSuspended:isHidden(),destroyed});}});
 }
 export { LABELS as BITGET_TIMEFRAMES, WS_INTERVALS as BITGET_WS_INTERVALS, TF as BITGET_TIMEFRAME_SECONDS, seriesKey as bitgetSeriesKey, normalize as normalizeBitgetCandle, gaps as findBitgetCandleGaps, aligned as countMisalignedBitgetCandles, expected as expectedBitgetCandleStart, align as alignBitgetCandleBoundary, integrity as checkBitgetSeriesIntegrity, closedRows as getClosedBitgetCandles, emaArrays as buildBitgetEmaArrays };
