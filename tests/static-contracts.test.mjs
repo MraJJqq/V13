@@ -24,18 +24,20 @@ test("timeframe wheel clears stale pending input on authoritative sync and ends 
  assert.ok(wheel.includes("clearTimeout(idle);idle=0;pendingPeriod=null;drag=false;tapCard=-1;moved=0;"));
  assert.ok(wheel.includes("cur=index;render();wake();"));
 });
-test("timeframe-only runtime transition verifies selection and restores the previous period on failure",()=>{
- const branch=runtime.match(/if\(!symbolChanged&&timeframeChanged\)\{[\s\S]*?\n \}/);
- assert.ok(branch,"timeframe-only transition branch must exist");
- assert.ok(branch[0].includes("applied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===timeframe"));
- assert.ok(branch[0].includes("timeframe=previousState.timeframe"));
- assert.ok(branch[0].includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
-  assert.ok(branch[0].indexOf('app.classList.add("is-symbol-transitioning")')<branch[0].indexOf("},1500);"));
-  assert.ok(branch[0].indexOf('app.classList.add("is-symbol-transitioning")')<branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)"));
-  assert.ok(branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)")<branch[0].indexOf("fadeRemaining"));
-  assert.ok(branch[0].includes("Math.max(0,1500-(Date.now()-selectionStarted))"),"fade-out retains its 1.5 second duration while cache loading runs concurrently");
-  assert.ok(branch[0].indexOf('app.classList.remove("is-symbol-transitioning")')<branch[0].lastIndexOf("},1500);"));
-  assert.ok(branch[0].includes("},1500);"),"fade-in retains 1.5 seconds");
+test("V13 transition commits all targets after fade-out and rolls back failed selection",()=>{
+ const transition=runtime.match(/function beginTransition\\(target\\)\\{[\\s\\S]*?\\n\\}/);
+ assert.ok(transition,"beginTransition must exist");
+ const body=transition[0];
+ const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
+ const fadeDelay=body.indexOf("},1500);");
+ const select=body.indexOf("controller.select(item.symbol,item.contract,timeframe)");
+ const verify=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
+ const fadeIn=body.indexOf('app.classList.remove("is-symbol-transitioning")');
+ assert.ok(fadeOut>=0&&fadeDelay>fadeOut&&select>fadeDelay,"fade-out precedes controller selection");
+ assert.ok(verify>select&&fadeIn>verify,"selection is verified before fade-in");
+ assert.ok(body.includes("timeframe=previousState.timeframe"));
+ assert.ok(body.includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
+ assert.ok(body.includes("const restoredOk="));
 });
 test("V13 restores the V11 modular UI shell",async()=>{
  for(const token of ['id="kline-host"','id="logo-frame"','id="timeframe-frame"','id="rolling-cards-frame"','modules/v13-runtime.js','app-update.js'])assert.ok(index.includes(token));
