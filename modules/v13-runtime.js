@@ -124,6 +124,7 @@ function startMarketSubscriptions(instruments=activeUniverse){
  if(subscriptionManager)return;
  subscriptionManager=createBitgetWebSocketSubscriptions({
   instruments,
+  tickerInstruments:INSTRUMENTS,
   onCandle:(contract,tf,rows,meta)=>{
    if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
    void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V13 Bitget realtime write]",error));
