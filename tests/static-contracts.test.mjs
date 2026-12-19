@@ -26,7 +26,7 @@ test("timeframe wheel clears stale pending input on authoritative sync and ends 
  assert.ok(wheel.includes("cur=index;render();wake();"));
 });
 test("V13 transition starts cache selection without a fixed fade-out wait and rolls back failures",()=>{
- const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\\n}",start);
+ const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\n}",start);
  const body=start>=0&&end>start?runtime.slice(start,end+2):"";
  assert.ok(body,"beginTransition must exist");
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
