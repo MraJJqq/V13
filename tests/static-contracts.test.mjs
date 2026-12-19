@@ -27,7 +27,7 @@ test("timeframe wheel clears stale pending input on authoritative sync and ends 
 test("V13 transition commits all targets after fade-out and rolls back failed selection",()=>{
  const transition=runtime.match(/function beginTransition\\(target\\)\\{[\\s\\S]*?\\n\\}/);
  assert.ok(transition,"beginTransition must exist");
- const body=transition[0];
+ const body=transition;
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
  const fadeDelay=body.indexOf("},1500);");
  const select=body.indexOf("controller.select(item.symbol,item.contract,timeframe)");
