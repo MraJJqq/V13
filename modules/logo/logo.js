@@ -30,6 +30,8 @@ function apply(symbol){
  preload.src=src;
 }
 function prepareSymbol(symbol,requestId){
+ // Fade the outgoing Logo with the K-line while the next asset loads.
+ brand.style.opacity="0";
  const entry=LOGOS[symbol];
  if(!entry||!Number.isInteger(requestId))return;
  const src=ROOT+entry[1]+"/"+entry[0]+".svg";
