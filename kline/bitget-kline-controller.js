@@ -426,7 +426,17 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  async function resyncLatest(){const item=instruments.find(x=>x.symbol===current.symbol);if(item&&current.timeframe)return repairSeries(item,current.timeframe);}
  function repairUniverse(options={skipActive:true,instruments}){
   if(universeRepairPromise){if(options.skipActive===false)universeRepairAgain=options;return universeRepairPromise;}
-  const job=(async()=>{let next=options;do{for(const item of next.instruments||instruments){for(const tf of LABELS){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Bitget background repair]",item.symbol,tf,error);}await delay(120);}}next=universeRepairAgain;universeRepairAgain=null;}while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
+  const job=(async()=>{let next=options;do{
+   const targets=next.instruments||instruments;let queueIndex=0;
+   // Persist the complete maintenance backlog before starting the sequential
+   // repair pass, so page suspension cannot silently drop unvisited series.
+   for(const item of targets)for(const tf of LABELS){
+    if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;
+    await putMaintenanceTask(item,tf,0,Date.now()+queueIndex++*250);
+   }
+   for(const item of targets){for(const tf of LABELS){if(destroyed||isHidden())return;if(next.skipActive!==false&&item.symbol===current.symbol&&tf===current.timeframe)continue;try{await repairSeries(item,tf);}catch(error){console.warn("[V13 Bitget background repair]",item.symbol,tf,error);}await delay(120);}}
+   next=universeRepairAgain;universeRepairAgain=null;
+  }while(next&&!destroyed&&!isHidden());})().finally(()=>{if(universeRepairPromise===job)universeRepairPromise=null;});
   universeRepairPromise=job;return job;
  }
  async function exportDiagnostics(){const entries=[];for(const item of instruments)for(const tf of LABELS){const key=seriesKey(item.contract,tf),[rows,meta]=await Promise.all([readSeries(key),readMeta(key)]);entries.push({symbol:item.symbol,contract:item.contract,timeframe:tf,count:rows.length,integrity:integrity(rows,tf,Date.now()+serverOffset),meta});}return {source:"Bitget USDT-FUTURES",serverOffset,diagnostics,series:entries};}
