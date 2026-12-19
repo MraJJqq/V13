@@ -93,7 +93,7 @@ test("K-line cache displays immediately while EMA cache verification and rebuild
  assert.ok(!apply.includes("await readEma("));
  assert.ok(controller.includes("const hotEmaCache=new Map()"));
  assert.ok(controller.includes("async function prepareEmaDisplay("));
- assert.ok(controller.includes("emaCacheMatches(cached,rows,tf,now)"));
+ assert.ok(controller.includes("emaCacheMatches(cached,targetRows,tf,now)"));
  assert.ok(controller.includes("view.setVegasEmaCandles(rows,null,true);"));
 });
 test("newly closed candles update EMA incrementally from the previous closed EMA",()=>{
