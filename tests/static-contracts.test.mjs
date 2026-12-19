@@ -225,6 +225,14 @@ test("card ticker startup survives contract-list REST failure and falls back to 
  assert.ok(runtime.includes("Contract-list validation unavailable"));
  assert.ok(runtime.includes("supported=INSTRUMENTS"));
 });
+test("card ticker subscriptions are independent from the filtered K-line universe",()=>{
+ assert.ok(ws.includes("tickerInstruments=instruments"));
+ assert.ok(ws.includes("for(const item of tickerInstruments)args.push({instType:\"USDT-FUTURES\",channel:\"ticker\""));
+ assert.ok(ws.includes("for(const item of instruments)for(const [tf,interval] of Object.entries(INTERVALS))"));
+ assert.ok(ws.includes('(channel==="ticker"?tickerInstruments:instruments)'));
+ assert.ok(runtime.includes("tickerInstruments:INSTRUMENTS"));
+});
+
 test("partial ticker subscription failures trigger isolated ticker recovery",()=>{
  assert.ok(ws.includes('emit("ticker-stale",{contract,reason,retry:count})'));
  assert.ok(ws.includes('retryTicker(contract,"ticker-ack-timeout")'));
