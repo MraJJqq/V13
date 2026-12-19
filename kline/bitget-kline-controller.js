@@ -153,7 +153,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  async function readEma(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("ema","readonly").objectStore("ema").get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}
  async function writeEma(key,signature,values,closedCount,timestamps){
   return withSeriesWriteLock(key,async()=>{
-   const tf=key.slice(key.lastIndexOf(":")+1),latestRows=getHotSeries(key),now=Date.now()+serverOffset;
+   const tf=key.slice(key.lastIndexOf(":")+1),latestRows=getHotSeries(key)||await readSeries(key),now=Date.now()+serverOffset;
    if(latestRows&&(latestRows.length!==timestamps.length||latestRows.some((row,index)=>row.t!==timestamps[index])||signature!==emaSourceSignature(closedRows(latestRows,tf,now))))return false;
    const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("ema","readwrite");tx.objectStore("ema").put({key,signature,values,closedCount,timestamps,emaBuildVersion:EMA_BUILD_VERSION,updatedAt:Date.now()});tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error);});
   });
