@@ -148,7 +148,7 @@ test("K-line cache displays immediately while EMA cache verification and rebuild
  assert.ok(controller.includes("async function prepareEmaDisplay("));
  assert.ok(controller.includes("emaCacheMatches(cached,targetRows,tf,now,closed,true)"));
  const prepare=controller.slice(controller.indexOf("async function prepareEmaDisplay("),controller.indexOf("async function applyView("));
- assert.equal((prepare.match(/gaps\\(targetRows,tf\\)/g)||[]).length,1,"EMA preparation performs only one full continuity scan");
+ assert.equal(prepare.split("gaps(targetRows,tf)").length-1,1,"EMA preparation performs only one full continuity scan");
  assert.ok(controller.includes("view.setVegasEmaCandles(rows,null,true);"));
 });
 test("newly closed candles update EMA incrementally from the previous closed EMA",()=>{
