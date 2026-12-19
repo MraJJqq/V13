@@ -67,23 +67,22 @@ test("selection commits cached K-lines and EMA without awaiting full backfill", 
  assert.doesNotMatch(select[0],/await repairSeries\(instrument,tf\)/);
 });
 
-test("all V13 transitions fade out before selection and fade in only after commit", async () => {
+test("V13 starts target K-line selection immediately while preserving fade and rollback", async () => {
  const source=await readFile(new URL("../modules/v13-runtime.js",import.meta.url),"utf8");
- const start=source.indexOf("function beginTransition(target){"),end=source.indexOf("\n}",start);
+ const start=source.indexOf("function beginTransition(target){"),end=source.indexOf("\\n}",start);
  const body=start>=0&&end>start?source.slice(start,end+2):"";
  assert.ok(body,"beginTransition must exist");
  assert.ok(!body.includes("if(!symbolChanged&&timeframeChanged)"));
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
- const selectionTimer=body.indexOf("transitionTimer=setTimeout(async()=>{");
  const selection=body.indexOf("controller.select(item.symbol,item.contract,next.timeframe)");
  const verification=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
  const fadeIn=body.lastIndexOf('app.classList.remove("is-symbol-transitioning")');
- assert.ok(fadeOut>=0&&selectionTimer>fadeOut&&selection>selectionTimer,"selection is deferred until after the 1.5s fade-out timer");
+ assert.ok(fadeOut>=0&&selection>fadeOut,"target selection starts immediately after transition begins");
+ assert.ok(!body.includes("transitionTimer=setTimeout(async()=>{"),"there is no fixed 1.5s wait before K-line selection");
  assert.ok(verification>selection&&fadeIn>verification,"incoming fade starts only after selection verification");
  assert.ok(body.includes("timeframe=previousState.timeframe"));
  assert.ok(body.includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
 });
-
 test("cached K-lines paint before EMA verification or rebuild", async () => {
  const source=await readFile(new URL("../kline/bitget-kline-controller.js",import.meta.url),"utf8");
  const apply=source.match(/async function applyView\([\s\S]*?\n \}/);
