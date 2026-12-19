@@ -114,10 +114,10 @@ function beginTransition(target){
  if(next.symbolIndex===logoIndex&&next.timeframe===timeframe){scheduleSymbolRotation();return;}
  transitionActive=true;activeTarget=next;
  const previousState={symbolIndex:logoIndex,timeframe},run=++transitionRun;
+ const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
  const targetItem=sessionQueue[next.symbolIndex];
  const logoReady=symbolChanged?prepareLogoSymbol(targetItem.symbol):Promise.resolve(true);
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
- const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
  // Keep the outgoing K-line and EMA hidden until the target selection is committed.
  app.classList.add("is-symbol-transitioning");
  transitionTimer=setTimeout(async()=>{
