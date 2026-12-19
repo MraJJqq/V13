@@ -31,8 +31,9 @@ test("timeframe-only runtime transition verifies selection and restores the prev
  assert.ok(branch[0].includes("timeframe=previousState.timeframe"));
  assert.ok(branch[0].includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
   assert.ok(branch[0].indexOf('app.classList.add("is-symbol-transitioning")')<branch[0].indexOf("},1500);"));
-  assert.ok(branch[0].indexOf("},1500);")<branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)"));
-  assert.ok(branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)")<branch[0].indexOf('app.classList.remove("is-symbol-transitioning")'));
+  assert.ok(branch[0].indexOf("transitionTimer=setTimeout(async()=>")<branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)"));
+  assert.ok(branch[0].indexOf("controller.select(item.symbol,item.contract,timeframe)")<branch[0].indexOf("},1500);"));
+  assert.ok(branch[0].indexOf('app.classList.remove("is-symbol-transitioning")')<branch[0].lastIndexOf("},1500);"));
   assert.ok((branch[0].match(/},1500\);/g)||[]).length>=2,"fade-out and fade-in must each retain 1.5 seconds");
 });
 test("V13 restores the V11 modular UI shell",async()=>{
