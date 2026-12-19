@@ -1,5 +1,6 @@
 import { createLifecycleScope } from "./shared/lifecycle.js";
 import { readCardQuoteCache, writeCardQuoteCache } from "./card-quote-cache.js";
+import { normalizeBitgetCardTicker } from "../cards/bitget-card-ticker.js";
 import { INSTRUMENTS, createSessionQueue } from "./shared/universe-v13.js";
 import { mountV9DrawingTools } from "./drawing-tools/v9-drawing-tools.js";
 import { createPageLifecycle } from "./shared/page-lifecycle-v9.js";
@@ -71,14 +72,14 @@ async function restoreCardQuotesFromCache(){
  }catch(error){console.warn("[V13 card cache read]",String(error));return 0;}
 }
 function publishCardQuote(contract,row,source="ws"){
- const item=INSTRUMENTS.find(value=>value.contract===contract),last=Number(row?.lastPr),rawOpen=Number(row?.open24h),open=Number.isFinite(rawOpen)&&rawOpen>0?rawOpen:undefined;
- if(!item||!(last>0)||!Number.isFinite(last))return false;
+ const item=INSTRUMENTS.find(value=>value.contract===contract),quote=normalizeBitgetCardTicker(contract,row);
+ if(!item||!quote)return false;
  if(source==="ws")cardWsTickerAt.set(contract,Date.now());
  else if(Date.now()-(cardWsTickerAt.get(contract)||0)<15000)return false;
  if(typeof window.updateQuotes!=="function"){console.error("[V13] window.updateQuotes is unavailable");return false;}
  cardQuoteFreshAt.set(contract,Date.now());
- window.updateQuotes([[item.index,last,open]]);
- persistCardQuote(contract,last,open);
+ window.updateQuotes([[item.index,quote.last,quote.open]]);
+ persistCardQuote(contract,quote.last,quote.open);
  return true;
 }
 const cardQuoteRequests=new Set();
