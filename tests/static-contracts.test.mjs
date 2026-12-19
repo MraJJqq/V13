@@ -120,7 +120,7 @@ test("REST and WebSocket writes are ordered by source timestamps",()=>{
  assert.ok(controller.includes("Number(old.sourceTime||0)<=sourceTime"));
  assert.ok(controller.includes("const requestStartedAt=Date.now()+serverOffset"));
  assert.ok(controller.includes("Number(streamMeta.pushTime)||Date.now()+serverOffset"));
- assert.ok(controller.includes("tx.oncomplete=()=>resolve(accepted)"));
+ assert.ok(controller.includes("tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)}"));
  assert.ok(controller.includes("merge(activeRows,rows)"));
  assert.ok(controller.includes("const job=previous.catch(()=>{}).then(()=>ingestRealtimeNow(contract,tf,incoming,streamMeta))"));
  assert.ok(controller.includes("universeRepairAgain=options"));
@@ -128,7 +128,7 @@ test("REST and WebSocket writes are ordered by source timestamps",()=>{
 test("live K-line rendering is not blocked by IndexedDB persistence or full-history scans",()=>{
  const live=controller.slice(controller.indexOf('const sourceTime=Number(streamMeta.pushTime)'),controller.indexOf('function ingestRealtime(contract'));
  assert.ok(live.indexOf("view.setCandles(merged)")<live.indexOf("const persistence=writeRows("));
- assert.ok(live.includes("writeRows(key,rows,\"websocket\",sourceTime).catch"));
+ assert.ok(live.includes("writeRows(key,rows,\"websocket\",sourceTime).then(()=>{if(activeKey===key)setHotSeries(key,activeRows)}).catch"));
  assert.ok(!live.includes("await applyView("));
  assert.ok(!live.includes("await readSeries(key)"));
 });
