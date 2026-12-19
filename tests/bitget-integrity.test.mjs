@@ -50,7 +50,7 @@ test("EMA cache display is independent of exchange history-boundary proof", asyn
  assert.match(prepare[0],/continuous=targetRows\.length>0&&gaps\(targetRows,tf\)\.length===0/);
  assert.match(prepare[0],/emaCacheMatches\(cached,targetRows,tf,now,closed,true\)/);
  assert.match(prepare[0],/closed\\.length>=Math\\.min/);
- assert.match(prepare[0],/emaCacheMatches\\(cached,targetRows,tf,now,closed,true\\)/);
+ assert.match(prepare[0],/emaCacheMatches\(cached,targetRows,tf,now,closed,true\)/);
  assert.match(prepare[0],/if\(emaCacheMatches/);
  assert.match(prepare[0],/emaArrays\(targetRows,tf,now\)/,
   "EMA cache rebuild must depend on local cache readiness, not latest-tail verification");
