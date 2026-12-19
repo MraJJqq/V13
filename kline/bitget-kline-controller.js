@@ -131,14 +131,17 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("meta","readonly").objectStore("meta").get(key);r.onsuccess=()=>{const value=r.result||null;touchCache(hotMetaCache,key,value);resolve(value)};r.onerror=()=>reject(r.error);});
  }
  async function writeRows(key,rows,source,sourceTime=Date.now()+serverOffset){
-  if(!rows.length)return [];const d=await db();
-  return new Promise((resolve,reject)=>{const tx=d.transaction(["candles","meta"],"readwrite"),store=tx.objectStore("candles"),accepted=[];
-   for(const row of rows){const get=store.get([key,row.t]);get.onsuccess=()=>{const old=get.result;if(!old||Number(old.sourceTime||0)<=sourceTime){const written={...row,sourceTime};store.put({...written,key,source,sourceTime,updatedAt:Date.now()});accepted.push(written);}};}
-   const meta=tx.objectStore("meta"),getMeta=meta.get(key);getMeta.onsuccess=()=>meta.put({...getMeta.result,key,updatedAt:Date.now(),lastSource:source,lastWriteCount:rows.length});
-   tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB candle write aborted"));
+  if(!rows.length)return [];
+  return withSeriesWriteLock(key,async()=>{
+   const d=await db();
+   return new Promise((resolve,reject)=>{const tx=d.transaction(["candles","meta"],"readwrite"),store=tx.objectStore("candles"),accepted=[];
+    for(const row of rows){const get=store.get([key,row.t]);get.onsuccess=()=>{const old=get.result;if(!old||Number(old.sourceTime||0)<=sourceTime){const written={...row,sourceTime};store.put({...written,key,source,sourceTime,updatedAt:Date.now()});accepted.push(written);}};}
+    const meta=tx.objectStore("meta"),getMeta=meta.get(key);getMeta.onsuccess=()=>meta.put({...getMeta.result,key,updatedAt:Date.now(),lastSource:source,lastWriteCount:rows.length});
+    tx.oncomplete=()=>{invalidateHotCaches(key);resolve(accepted)};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB candle write aborted"));
+   });
   });
  }
- async function writeMeta(key,value){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("meta","readwrite"),store=tx.objectStore("meta"),request=store.get(key);request.onsuccess=()=>store.put({...request.result,...value,key});tx.oncomplete=()=>{hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}resolve()};tx.onerror=()=>reject(tx.error);});}
+ async function writeMeta(key,value){return withSeriesWriteLock(key,async()=>{const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("meta","readwrite"),store=tx.objectStore("meta"),request=store.get(key);request.onsuccess=()=>store.put({...request.result,...value,key});tx.oncomplete=()=>{hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}resolve()};tx.onerror=()=>reject(tx.error);});});}
  async function markIncomplete(key){await writeMeta(key,{complete:false,integrityPending:true,checkedAt:Date.now()});}
  function scheduleRepairRetry(instrument,tf){
   const key=seriesKey(instrument.contract,tf);if(destroyed||isHidden()||retryTimers.has(key))return;
