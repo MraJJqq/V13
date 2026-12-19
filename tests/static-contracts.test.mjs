@@ -49,6 +49,8 @@ test("V13 coordinates Logo preload and commit with the K-line transition",()=>{
  const commit=logo.slice(logo.indexOf("function commitPrepared(requestId)"),logo.indexOf("function setSymbol(symbol)"));
  assert.ok(!commit.includes("lifecycle.timeout"));
  assert.ok(logo.includes("function prepareSymbol(symbol,requestId)"));
+ const prepare=logo.slice(logo.indexOf("function prepareSymbol(symbol,requestId)"),logo.indexOf("function commitPrepared(requestId)"));
+ assert.ok(prepare.includes('brand.style.opacity="0"'));
  assert.ok(logo.includes("function commitPrepared(requestId)"));
 });
 test("V13 restores the V11 modular UI shell",async()=>{
