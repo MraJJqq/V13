@@ -132,7 +132,7 @@ test("symbol selection paints cached K-lines before asynchronously hydrating EMA
  assert.ok(select.indexOf("await applyView(cached,verifiedMeta")>=0);
  assert.ok(select.indexOf("await applyView(cached,verifiedMeta")<select.indexOf("void metaPromise.then"));
  assert.ok(select.includes("void metaPromise.then(meta=>"));
- assert.ok(select.includes("void (async()=>{"));
+ assert.ok(select.includes("if(!hotEma){"));
  assert.ok(select.includes("const payload=await readEma(key)"));
  assert.ok(select.includes("void repairSeries(instrument,tf)"));
  assert.ok(!select.includes("await repairSeries(instrument,tf)"));
