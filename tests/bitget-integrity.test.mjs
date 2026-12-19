@@ -72,7 +72,7 @@ test("all V13 transitions fade out before selection and fade in only after commi
  const transition=source.match(/function beginTransition\\(target\\)\\{[\\s\\S]*?\\n\\}/);
  assert.ok(transition,"beginTransition must exist");
  assert.doesNotMatch(transition[0],/if\\(!symbolChanged&&timeframeChanged\\)/);
- const body=transition[0];
+ const body=transition;
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
  const fadeDelay=body.indexOf("},1500);");
  const selection=body.indexOf("controller.select(item.symbol,item.contract,timeframe)");
@@ -80,7 +80,7 @@ test("all V13 transitions fade out before selection and fade in only after commi
  const fadeIn=body.indexOf('app.classList.remove("is-symbol-transitioning")');
  assert.ok(fadeOut>=0&&fadeDelay>fadeOut&&selection>fadeDelay,"selection starts only after the 1.5s fade-out");
  assert.ok(verification>selection&&fadeIn>verification,"incoming fade starts only after selection verification");
- assert.match(body,/timeframe=previousState.timeframe/);
+ assert.ok(body.includes("timeframe=previousState.timeframe"));
  assert.match(body,/controller.select\\(previousItem.symbol,previousItem.contract,timeframe\\)/);
 });
 
