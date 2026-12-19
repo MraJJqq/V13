@@ -12,6 +12,16 @@ const app=document.getElementById("app"),rollingFrame=document.getElementById("r
 const STORAGE="vegas-v13-selected-timeframe",RANDOM_START="vegas-v13-last-random-start",TIMEFRAMES=["15m","30m","1H","4H","D"];
 let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[];
 const interactionLocks=new Set();
+let logoPrepareSequence=0;
+const logoPrepareWaiters=new Map();
+function prepareLogoSymbol(symbol){
+ const requestId=++logoPrepareSequence;
+ return new Promise(resolve=>{
+  const timeout=setTimeout(()=>{logoPrepareWaiters.delete(requestId);resolve(false);},4000);
+  logoPrepareWaiters.set(requestId,{resolve,timeout});
+  logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_PREPARE",symbol,requestId},location.origin);
+ });
+}
 let sessionQueue=[...createSessionQueue()],previous="";
 try{const saved=localStorage.getItem(STORAGE);if(TIMEFRAMES.includes(saved))timeframe=saved;previous=localStorage.getItem(RANDOM_START)||"";const first=sessionQueue.findIndex(item=>item.symbol!==previous);if(first>0)sessionQueue=[...sessionQueue.slice(first),...sessionQueue.slice(0,first)];else if(first<0&&sessionQueue.length>1)sessionQueue.push(sessionQueue.shift());localStorage.setItem(RANDOM_START,sessionQueue[0]?.symbol||"");}catch{}
 const hidden=()=>pageLifecycle?pageLifecycle.isSuspended():document.hidden;
@@ -104,6 +114,8 @@ function beginTransition(target){
  if(next.symbolIndex===logoIndex&&next.timeframe===timeframe){scheduleSymbolRotation();return;}
  transitionActive=true;activeTarget=next;
  const previousState={symbolIndex:logoIndex,timeframe},run=++transitionRun;
+ const targetItem=sessionQueue[next.symbolIndex];
+ const logoReady=symbolChanged?prepareLogoSymbol(targetItem.symbol):Promise.resolve(true);
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
  const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
  // Keep the outgoing K-line and EMA hidden until the target selection is committed.
@@ -111,7 +123,7 @@ function beginTransition(target){
  transitionTimer=setTimeout(async()=>{
   transitionTimer=null;
   if(destroyed||hidden()||run!==transitionRun)return;
-  const item=sessionQueue[next.symbolIndex],previousItem=sessionQueue[previousState.symbolIndex];
+  const item=targetItem,previousItem=sessionQueue[previousState.symbolIndex];
   let selectionApplied=false;
   try{selectionApplied=await controller.select(item.symbol,item.contract,next.timeframe);}
   catch(error){console.warn("[V13] viewport selection failed",error);}
@@ -145,6 +157,8 @@ function beginTransition(target){
    else if(restoredOk&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
    return;
   }
+  // Wait for the matching Logo asset, then commit both visual layers in the same frame.
+  if(symbolChanged){await logoReady;if(destroyed||hidden()||run!==transitionRun)return;logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_COMMIT",requestId:logoPrepareSequence},location.origin);}
   // Commit all visible state only after the controller confirms the target K-line and EMA.
   logoIndex=next.symbolIndex;
   timeframe=next.timeframe;
@@ -177,7 +191,7 @@ function initializeCards(){if(typeof window.setCardOrder!=="function")return fal
 if(!initializeCards()&&document.readyState!=="complete")lifecycle.listen(window,"load",initializeCards,{once:true});
 function suspendRuntime(){if(destroyed)return;subscriptionManager?.suspend();drawingTools.cancelInteractions();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopSymbolRotation();}
 async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();void controller.repairUniverse({skipActive:false,instruments:activeUniverse});refreshDrawingLayout();startSymbolRotation();}
-function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
+function teardown(){if(destroyed)return;destroyed=true;for(const waiter of logoPrepareWaiters.values()){clearTimeout(waiter.timeout);waiter.resolve(false)}logoPrepareWaiters.clear();drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",hidden());
 lifecycle.listen(window,"beforeunload",teardown,{once:true});
@@ -189,6 +203,11 @@ lifecycle.listen(window,"message",event=>{
   if(event.data?.type==="VEGAS_TIMEFRAME_CHANGE"&&typeof event.data.timeframe==="string"){switchTimeframe(event.data.timeframe);return;}
   if(event.data?.type==="VEGAS_TIMEFRAME_INTERACTION"&&typeof event.data.active==="boolean"){setInteractionLock("timeframe-wheel",event.data.active);return;}
   if(event.data?.type==="VEGAS_KEYBOARD_ACTION"){const key=event.data.key;if(key==="Space"){if(!event.data.repeat&&!destroyed&&!hidden())setUserRotationPaused(!userRotationPaused);return;}if(key==="ArrowLeft"||key==="ArrowRight"){if(destroyed||hidden()||interactionLocks.size)return;transitionToIndex(desiredTarget().symbolIndex+(key==="ArrowRight"?1:-1));return;}}
+  return;
+ }
+ if(event.source===logoFrame?.contentWindow&&event.data?.type==="VEGAS_LOGO_READY"&&Number.isInteger(event.data.requestId)){
+  const waiter=logoPrepareWaiters.get(event.data.requestId);
+  if(waiter){clearTimeout(waiter.timeout);logoPrepareWaiters.delete(event.data.requestId);waiter.resolve(event.data.ready===true);}
   return;
  }
  if(event.source!==window)return;
