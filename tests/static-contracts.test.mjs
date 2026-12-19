@@ -54,6 +54,27 @@ test("V13 Logo preload is asynchronous and never blocks K-line visibility",()=>{
  assert.ok(prepare.includes('brand.style.opacity="0"'));
  assert.ok(logo.includes("function commitPrepared(requestId)"));
 });
+
+test("V13 animates symbol changes only; timeframe-only changes switch immediately",()=>{
+ const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\\nfunction resolveSupportedIndex",start);
+ const body=runtime.slice(start,end);
+ assert.ok(body.includes("if(symbolChanged){\\n  app.classList.add(\\"is-symbol-transitioning\\");"));
+ assert.ok(body.includes("if(symbolChanged)await new Promise(resolve=>setTimeout(resolve,1500));"));
+ assert.ok(body.includes("if(symbolChanged)await logoReady;"));
+ assert.ok(body.includes("VEGAS_LOGO_COMMIT"));
+ assert.ok(body.includes("if(symbolChanged){\\n   app.classList.remove(\\"is-symbol-transitioning\\");"));
+ assert.ok(body.includes("transitionActive=false;activeTarget=null;\\n  const queued=queuedTarget"));
+});
+test("card WebSocket subscriptions start only after exchange contract validation filters the instrument universe",()=>{
+ const boot=runtime.slice(runtime.indexOf("async function boot(){"));
+ assert.ok(!boot.startsWith("async function boot(){\\n startMarketSubscriptions();"));
+ assert.ok(boot.indexOf("activeUniverse=supported;universeReady=true;")<boot.indexOf("startMarketSubscriptions(activeUniverse)"));
+ assert.ok(runtime.includes("function startMarketSubscriptions(instruments=activeUniverse)"));
+ const start=runtime.indexOf("function startMarketSubscriptions("),end=runtime.indexOf("\\nfunction clearRotationTimers",start);
+ assert.ok(runtime.slice(start,end).includes("instruments,"));
+ assert.ok(boot.includes("void refreshAllCardQuotes();"));
+});
+
 test("V13 restores the V11 modular UI shell",async()=>{
  for(const token of ['id="kline-host"','id="logo-frame"','id="timeframe-frame"','id="rolling-cards-frame"','modules/v13-runtime.js','app-update.js'])assert.ok(index.includes(token));
  for(const file of ["cards/rolling-cards.js","cards/rolling-cards.css","modules/logo/logo.js","modules/drawing-tools/v9-drawing-tools.js","kline/v9-kline-view.js","kline/v9-vegas-ema.js","assets/css/full-screen-dynamic.css"])await access(path.join(root,file));
