@@ -199,6 +199,15 @@ test("native Bitget WebSocket has ack, heartbeat, reconnect and planned rotation
  assert.ok(ws.includes('onResync("socket-closed")'));
  assert.ok(ws.includes('socket?.close(4003,"socket error")'));
 });
+test("card initial bulk ticker failure or partial data falls back to per-contract REST with bounded concurrency",()=>{
+ const start=runtime.indexOf("async function refreshAllCardQuotes(){"),end=runtime.indexOf("\\nfunction startMarketSubscriptions",start);
+ const body=runtime.slice(start,end);
+ assert.ok(body.includes("let missing=[...INSTRUMENTS]"));
+ assert.ok(body.includes("if(row&&publishCardQuote(item.contract,row,\\"rest\\"))continue;"));
+ assert.ok(body.includes("missing.push(item)"));
+ assert.ok(body.includes("for(let i=0;i<missing.length;i+=3)"));
+ assert.ok(body.includes("missing.slice(i,i+3).map(item=>refreshCardQuote(item))"));
+});
 test("card prices use native ticker pushes with REST initialization and stale fallback",()=>{
  assert.ok(ws.includes('channel:"ticker"'));
  assert.ok(ws.includes('if(channel==="ticker")'));
