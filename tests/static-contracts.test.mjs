@@ -245,6 +245,7 @@ test("failed backfills persist in IndexedDB and resume after page restoration",(
  assert.ok(controller.includes("acquireIndexedDbLease(key)"));
  assert.ok(controller.includes("readMaintenanceTasks()"));
  assert.ok(controller.includes("resumeMaintenance:resumePendingRepairs"));
+ assert.ok(controller.includes("Persist the complete maintenance backlog before starting the sequential"));
  assert.ok(runtime.includes("controller.resumeMaintenance()"));
  assert.ok(controller.includes("await deleteMaintenanceTask(key)"));
 });
