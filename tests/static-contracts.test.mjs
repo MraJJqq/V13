@@ -30,7 +30,7 @@ test("V13 transition commits all targets after fade-out and rolls back failed se
  assert.ok(body,"beginTransition must exist");
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
  const selectionTimer=body.indexOf("transitionTimer=setTimeout(async()=>{");
- const select=body.indexOf("controller.select(item.symbol,item.contract,timeframe)");
+ const select=body.indexOf("controller.select(item.symbol,item.contract,next.timeframe)");
  const verify=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
  const fadeIn=body.lastIndexOf('app.classList.remove("is-symbol-transitioning")');
  assert.ok(fadeOut>=0&&selectionTimer>fadeOut&&select>selectionTimer,"fade-out timer precedes controller selection");
