@@ -3,6 +3,9 @@ const DB_VERSION = 1;
 const STORE = "quotes";
 
 let databasePromise = null;
+const pendingWrites = new Map();
+let flushTimer = null;
+let flushPromise = null;
 
 function openDatabase() {
   if (!("indexedDB" in globalThis)) return Promise.reject(new Error("IndexedDB unavailable"));
@@ -38,20 +41,46 @@ export async function readCardQuoteCache() {
   });
 }
 
-export async function writeCardQuoteCache(contract, last, open) {
-  if (typeof contract !== "string" || !(Number(last) > 0) || !Number.isFinite(Number(last))) return false;
+export function writeCardQuoteCache(contract, last, open) {
+  if (typeof contract !== "string" || !(Number(last) > 0) || !Number.isFinite(Number(last))) return Promise.resolve(false);
   const row = {
     contract,
     last: Number(last),
     open: Number.isFinite(Number(open)) && Number(open) > 0 ? Number(open) : null,
     updatedAt: Date.now()
   };
-  const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put(row);
-    tx.oncomplete = () => resolve(true);
-    tx.onerror = () => reject(tx.error || new Error("Card quote cache write failed"));
-    tx.onabort = () => reject(tx.error || new Error("Card quote cache write aborted"));
+    const pending = pendingWrites.get(contract) || { row, waiters: [] };
+    pending.row = row;
+    pending.waiters.push({ resolve, reject });
+    pendingWrites.set(contract, pending);
+    if (flushTimer === null) flushTimer = setTimeout(() => { flushTimer = null; void flushCardQuoteWrites(); }, 500);
   });
+}
+
+async function flushCardQuoteWrites() {
+  if (flushPromise) return flushPromise;
+  if (!pendingWrites.size) return;
+  const batch = [...pendingWrites.values()];
+  pendingWrites.clear();
+  flushPromise = (async () => {
+    try {
+      const db = await openDatabase();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, "readwrite");
+        const store = tx.objectStore(STORE);
+        for (const item of batch) store.put(item.row);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error("Card quote cache write failed"));
+        tx.onabort = () => reject(tx.error || new Error("Card quote cache write aborted"));
+      });
+      for (const item of batch) for (const waiter of item.waiters) waiter.resolve(true);
+    } catch (error) {
+      for (const item of batch) for (const waiter of item.waiters) waiter.reject(error);
+    } finally {
+      flushPromise = null;
+      if (pendingWrites.size && flushTimer === null) flushTimer = setTimeout(() => { flushTimer = null; void flushCardQuoteWrites(); }, 0);
+    }
+  })();
+  return flushPromise;
 }
