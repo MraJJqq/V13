@@ -1,4 +1,5 @@
 import { createLifecycleScope } from "./shared/lifecycle.js";
+import { readCardQuoteCache, writeCardQuoteCache } from "./card-quote-cache.js";
 import { INSTRUMENTS, createSessionQueue } from "./shared/universe-v13.js";
 import { mountV9DrawingTools } from "./drawing-tools/v9-drawing-tools.js";
 import { createPageLifecycle } from "./shared/page-lifecycle-v9.js";
@@ -52,13 +53,33 @@ const controllerState=()=>controller?.state||{symbol:"",contract:"",timeframe};
 controller=createBitgetKlineController({view,instruments:INSTRUMENTS,isHidden:hidden,onState:state=>{if(["repair-failed","selection-failed","realtime-gap-repair-failed"].includes(state.status))console.warn("[V13 Bitget]",state);}});
 function selectSymbol(symbol){const item=activeUniverse.find(x=>x.symbol===symbol);if(!item)return Promise.resolve(false);drawingTools.setSymbol(symbol);return controller.select(symbol,item.contract,timeframe);}
 const cardWsTickerAt=new Map();
+const cardQuoteFreshAt=new Map();
+function persistCardQuote(contract,last,open){void writeCardQuoteCache(contract,last,open).catch(error=>console.warn("[V13 card cache write]",contract,String(error)));}
+async function restoreCardQuotesFromCache(){
+ try{
+  const rows=await readCardQuoteCache();
+  const updates=[];
+  for(const row of rows){
+   if(cardQuoteFreshAt.has(row.contract))continue;
+   const item=INSTRUMENTS.find(value=>value.contract===row.contract);
+   if(!item)continue;
+   updates.push([item.index,Number(row.last),Number(row.open)>0?Number(row.open):undefined]);
+  }
+  if(updates.length&&typeof window.updateQuotes==="function")window.updateQuotes(updates);
+  console.info("[V13 card cache restored]",updates.length);
+  return updates.length;
+ }catch(error){console.warn("[V13 card cache read]",String(error));return 0;}
+}
 function publishCardQuote(contract,row,source="ws"){
  const item=INSTRUMENTS.find(value=>value.contract===contract),last=Number(row?.lastPr),rawOpen=Number(row?.open24h),open=Number.isFinite(rawOpen)&&rawOpen>0?rawOpen:undefined;
  if(!item||!(last>0)||!Number.isFinite(last))return false;
  if(source==="ws")cardWsTickerAt.set(contract,Date.now());
  else if(Date.now()-(cardWsTickerAt.get(contract)||0)<15000)return false;
  if(typeof window.updateQuotes!=="function"){console.error("[V13] window.updateQuotes is unavailable");return false;}
- window.updateQuotes([[item.index,last,open]]);return true;
+ cardQuoteFreshAt.set(contract,Date.now());
+ window.updateQuotes([[item.index,last,open]]);
+ persistCardQuote(contract,last,open);
+ return true;
 }
 const cardQuoteRequests=new Set();
 async function refreshCardQuote(item){
@@ -263,6 +284,7 @@ lifecycle.listen(window,"message",event=>{
  if(event.data?.type==="VEGAS_CARD_SELECT"&&typeof event.data.symbol==="string"){const index=sessionQueue.findIndex(item=>item.symbol===event.data.symbol);if(index>=0)transitionToIndex(index);}
 });
 async function boot(){
+ void restoreCardQuotesFromCache();
  void refreshAllCardQuotes();
  try{
   await controller.initialize();
