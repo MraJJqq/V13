@@ -56,21 +56,21 @@ test("V13 Logo preload is asynchronous and never blocks K-line visibility",()=>{
 });
 
 test("V13 animates symbol changes only; timeframe-only changes switch immediately",()=>{
- const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\\nfunction resolveSupportedIndex",start);
+ const start=runtime.indexOf("function beginTransition(target){"),end=runtime.indexOf("\nfunction resolveSupportedIndex",start);
  const body=runtime.slice(start,end);
- assert.ok(body.includes("if(symbolChanged){\\n  app.classList.add(\\"is-symbol-transitioning\\");"));
+ assert.ok(body.includes("if(symbolChanged){\n  app.classList.add(\\"is-symbol-transitioning\\");"));
  assert.ok(body.includes("if(symbolChanged)await new Promise(resolve=>setTimeout(resolve,1500));"));
  assert.ok(body.includes("if(symbolChanged)await logoReady;"));
  assert.ok(body.includes("VEGAS_LOGO_COMMIT"));
- assert.ok(body.includes("if(symbolChanged){\\n   app.classList.remove(\\"is-symbol-transitioning\\");"));
- assert.ok(body.includes("transitionActive=false;activeTarget=null;\\n  const queued=queuedTarget"));
+ assert.ok(body.includes("if(symbolChanged){\n   app.classList.remove(\\"is-symbol-transitioning\\");"));
+ assert.ok(body.includes("transitionActive=false;activeTarget=null;\n  const queued=queuedTarget"));
 });
 test("card WebSocket subscriptions start only after exchange contract validation filters the instrument universe",()=>{
  const boot=runtime.slice(runtime.indexOf("async function boot(){"));
- assert.ok(!boot.startsWith("async function boot(){\\n startMarketSubscriptions();"));
+ assert.ok(!boot.startsWith("async function boot(){\n startMarketSubscriptions();"));
  assert.ok(boot.indexOf("activeUniverse=supported;universeReady=true;")<boot.indexOf("startMarketSubscriptions(activeUniverse)"));
  assert.ok(runtime.includes("function startMarketSubscriptions(instruments=activeUniverse)"));
- const start=runtime.indexOf("function startMarketSubscriptions("),end=runtime.indexOf("\\nfunction clearRotationTimers",start);
+ const start=runtime.indexOf("function startMarketSubscriptions("),end=runtime.indexOf("\nfunction clearRotationTimers",start);
  assert.ok(runtime.slice(start,end).includes("instruments,"));
  assert.ok(boot.includes("void refreshAllCardQuotes();"));
 });
@@ -246,7 +246,7 @@ test("V13 preserves V11 drawing and viewport isolation",async()=>{
 test("V13 app update and service worker use isolated release/cache namespaces",async()=>{
  const updater=await read("app-update.js"),worker=await read("service-worker.js"),version=JSON.parse(await read("version.json"));
  assert.ok(updater.includes("vegas-v13-update-reload:"));
- assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v13-static-"));assert.equal(version.version,"v13-bitget-20261219-03");
+ assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v13-static-"));assert.equal(version.version,"v13-bitget-20261219-04");
 });
 test("CI does not deploy automatically",async()=>{
  const workflow=await read(".github/workflows/ci.yml");
