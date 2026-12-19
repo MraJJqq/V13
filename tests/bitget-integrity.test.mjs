@@ -69,7 +69,7 @@ test("selection commits cached K-lines and EMA without awaiting full backfill", 
 
 test("V13 starts target K-line selection immediately while preserving fade and rollback", async () => {
  const source=await readFile(new URL("../modules/v13-runtime.js",import.meta.url),"utf8");
- const start=source.indexOf("function beginTransition(target){"),end=source.indexOf("\\n}",start);
+ const start=source.indexOf("function beginTransition(target){"),end=source.indexOf("\n}",start);
  const body=start>=0&&end>start?source.slice(start,end+2):"";
  assert.ok(body,"beginTransition must exist");
  assert.ok(!body.includes("if(!symbolChanged&&timeframeChanged)"));
