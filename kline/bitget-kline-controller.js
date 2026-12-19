@@ -255,7 +255,8 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    const cached=hot||await readSeries(key);
    if(token!==selectionToken)return false;
    const immediateMeta=hot?getHotMeta(key):null;
-   await applyView(cached,immediateMeta||null,false,token,symbol,contract,tf);
+   const immediateVerified=Boolean(immediateMeta?.historyBoundaryReached&&immediateMeta?.complete===true);
+   await applyView(cached,immediateMeta||null,immediateVerified,token,symbol,contract,tf);
    emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified:false,source:hot?"memory":"indexeddb"});
    const meta=await metaPromise;
    if(token!==selectionToken)return false;
