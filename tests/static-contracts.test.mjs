@@ -219,6 +219,9 @@ test("card prices use native ticker pushes, V14 REST refresh, and stale fallback
  assert.ok(runtime.includes("normalizeBitgetCardTicker(contract,row)"));
  assert.ok(runtime.includes("/api/v2/mix/market/tickers?productType=USDT-FUTURES"));
  assert.ok(runtime.includes("async function refreshCardQuote(item)"));
+ assert.ok(runtime.includes("const cardQuoteRequests=new Set()"));
+ assert.ok(runtime.includes("cardQuoteRequests.has(item.symbol)"));
+ assert.ok(runtime.includes("finally{cardQuoteRequests.delete(item.symbol)}"));
  assert.ok(runtime.includes("cardWsTickerAt"));
  assert.ok(runtime.includes("Date.now()-(cardWsTickerAt.get(contract)||0)<15000"));
  assert.ok(runtime.includes('state.status==="ticker-stale"'));
