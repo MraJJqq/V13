@@ -1,4 +1,4 @@
-import { EMA_DEFS, calculateVegasEma, emaSourceSignature } from "./ema-engine.js";
+import { EMA_DEFS, calculateVegasEma, emaSourceSignature, advanceEmaValue, seedEmaValue } from "./ema-engine.js";
 
 const API="https://api.bitget.com";
 const PRODUCT="USDT-FUTURES";
@@ -32,6 +32,29 @@ function emaArrays(rows,tf,now){
    if(closedIndex!==undefined){const value=source?.[closedIndex];carried=Number.isFinite(value)&&value>0?value:null;values[i]=carried;}
    else if(rows[i].t>0)values[i]=carried;
   }
+  out[String(def.period)]=values;
+ }
+ return {closed,values:out,signature:emaSourceSignature(closed),timestamps:rows.map(row=>row.t)};
+}
+function incrementalEmaArrays(previousRows,rows,tf,now,previousValues){
+ const closed=closedRows(rows,tf,now),lastClosed=closed.at(-1),closedIndex=lastClosed?rows.findIndex(row=>row.t===lastClosed.t):-1;
+ if(!Array.isArray(previousRows)||!previousRows.length||!previousValues||closedIndex!==previousRows.length-1||rows.length!==previousRows.length+1)return emaArrays(rows,tf,now);
+ const priorIndex=previousRows.length-2,out={};
+ for(const def of EMA_DEFS){
+  const source=previousValues[String(def.period)];
+  if(!Array.isArray(source)||source.length!==previousRows.length)return emaArrays(rows,tf,now);
+  const values=source.slice();values.length=rows.length;
+  let value=null;
+  if(closed.length>=def.period){
+   if(closed.length===def.period)value=seedEmaValue(closed,def.period);
+   else{
+    const previous=source[priorIndex];
+    if(!Number.isFinite(previous)||previous<=0)return emaArrays(rows,tf,now);
+    value=advanceEmaValue(lastClosed.c,previous,def.period);
+   }
+  }
+  values[closedIndex]=Number.isFinite(value)&&value>0?value:null;
+  for(let i=closedIndex+1;i<rows.length;i++)values[i]=values[closedIndex];
   out[String(def.period)]=values;
  }
  return {closed,values:out,signature:emaSourceSignature(closed),timestamps:rows.map(row=>row.t)};
@@ -78,45 +101,63 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  }
  async function readEma(key){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction("ema","readonly").objectStore("ema").get(key);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});}
  async function writeEma(key,signature,values,closedCount,timestamps){const d=await db();return new Promise((resolve,reject)=>{const tx=d.transaction("ema","readwrite");tx.objectStore("ema").put({key,signature,values,closedCount,timestamps,emaBuildVersion:EMA_BUILD_VERSION,updatedAt:Date.now()});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}
- async function applyView(rows,meta,verified,token=selectionToken,symbol=current.symbol,contract=current.contract,tf=current.timeframe){
-  const matches=()=>token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
-  if(!matches())return false;
-  const key=seriesKey(contract,tf),persistedRows=await readSeries(key).catch(()=>[]);
-  if(!matches())return false;
-  rows=merge(rows,persistedRows);
-  const previousActiveKey=activeKey;
-  activeKey=key;activeRows=rows;activeMeta=meta;activeVerified=verified;
-  const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;emaBuildVersion.set(key,revision);
-  const isLatestBuild=()=>matches()&&emaBuildVersion.get(key)===revision;
-  // Match the backup's independent local-cache readiness rule: an up-to-date
-  // exchange tail is not required to display a valid, already-built EMA cache.
-  const displayClosed=closedRows(rows,tf,now);
-  const displayCacheReady=rows.length>0&&gaps(rows,tf).length===0&&displayClosed.length>=Math.min(...EMA_DEFS.map(def=>def.period));
-  let cached=displayCacheReady?await readEma(key):null;
-  if(!isLatestBuild())return false;
-  const requiredLength=rows.length,cachedValues=cached?.values||{};
+ const hotEmaCache=new Map();
+ function getHotEma(key,rows,tf,now=Date.now()+serverOffset){
+  const entry=hotEmaCache.get(key);
+  if(!entry||entry.timestamps.length!==rows.length||entry.timestamps.some((timestamp,index)=>timestamp!==rows[index].t)||
+     entry.signature!==emaSourceSignature(closedRows(rows,tf,now))){hotEmaCache.delete(key);return null}
+  hotEmaCache.delete(key);hotEmaCache.set(key,entry);return entry.values;
+ }
+ function setHotEma(key,rows,values,tf,now=Date.now()+serverOffset){
+  hotEmaCache.delete(key);
+  hotEmaCache.set(key,{timestamps:rows.map(row=>row.t),signature:emaSourceSignature(closedRows(rows,tf,now)),values});
+  while(hotEmaCache.size>8)hotEmaCache.delete(hotEmaCache.keys().next().value);
+ }
+ function emaCacheMatches(cached,rows,tf,now){
+  const closed=closedRows(rows,tf,now),cachedValues=cached?.values||{},requiredLength=rows.length;
   const valuesLengthMismatch=Object.values(cachedValues).some(values=>!Array.isArray(values)||values.length!==requiredLength);
   const missingPeriods=EMA_DEFS.some(def=>!Array.isArray(cachedValues[String(def.period)]));
   const timestampMismatch=!Array.isArray(cached?.timestamps)||cached.timestamps.length!==rows.length||cached.timestamps.some((timestamp,index)=>timestamp!==rows[index].t);
-  const cacheMatches=displayCacheReady&&cached?.emaBuildVersion===EMA_BUILD_VERSION&&
-   cached.signature===emaSourceSignature(displayClosed)&&cached.closedCount===displayClosed.length&&
+  return rows.length>0&&gaps(rows,tf).length===0&&closed.length>=Math.min(...EMA_DEFS.map(def=>def.period))&&
+   cached?.emaBuildVersion===EMA_BUILD_VERSION&&cached.signature===emaSourceSignature(closed)&&cached.closedCount===closed.length&&
    cached.values&&!valuesLengthMismatch&&!missingPeriods&&!timestampMismatch;
-  if(cacheMatches){
-   view.setCandles(rows);view.setVegasEmaCandles(rows,cached.values);
-  }else if(displayCacheReady){
-   const computed=emaArrays(rows,tf,now);
-   if(!isLatestBuild())return false;
-   await writeEma(key,computed.signature,computed.values,computed.closed.length,computed.timestamps);
-   if(!isLatestBuild())return false;
-   view.setCandles(rows);view.setVegasEmaCandles(rows,computed.values);
-  }else{
-   // Clear the outgoing symbol's curve; preserve timestamp-matched values only on same-series refresh.
-   if(previousActiveKey!==key)view.setVegasEmaCandles([],{ },false);
-   view.setCandles(rows);
-   if(previousActiveKey===key)view.setVegasEmaCandles(rows,null,true);
-   else view.setVegasEmaCandles(rows,null,false);
+ }
+ async function prepareEmaDisplay(key,rows,tf,token,revision,previousActiveKey){
+  const matches=()=>!destroyed&&token===selectionToken&&emaBuildVersion.get(key)===revision&&
+   current.contract===key.slice("bitget-usdt:".length).split(":")[0]&&current.timeframe===tf;
+  const now=Date.now()+serverOffset;
+  const displayReady=rows.length>0&&gaps(rows,tf).length===0&&closedRows(rows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
+  if(!displayReady)return;
+  let values=getHotEma(key,rows,tf,now);
+  if(values){if(matches())view.setVegasEmaCandles(rows,values);return}
+  const cached=await readEma(key).catch(()=>null);
+  if(!matches())return;
+  if(emaCacheMatches(cached,rows,tf,now)){
+   values=cached.values;setHotEma(key,rows,values,tf,now);
+   if(matches())view.setVegasEmaCandles(rows,values);
+   return;
   }
+  const computed=emaArrays(rows,tf,now);
+  if(!matches())return;
+  await writeEma(key,computed.signature,computed.values,computed.closed.length,computed.timestamps);
+  if(!matches())return;
+  setHotEma(key,rows,computed.values,tf,now);
+  view.setVegasEmaCandles(rows,computed.values);
+  emit("ema-cache-background-ready",{symbol:current.symbol,timeframe:tf,count:rows.length,source:"rebuilt"});
+ }
+ async function applyView(rows,meta,verified,token=selectionToken,symbol=current.symbol,contract=current.contract,tf=current.timeframe){
+  const matches=()=>token===selectionToken&&current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
+  if(!matches())return false;
+  const key=seriesKey(contract,tf),previousActiveKey=activeKey;
+  activeKey=key;activeRows=rows;activeMeta=meta;activeVerified=verified;
+  const now=Date.now()+serverOffset,check=integrity(rows,tf,now),revision=(emaBuildVersion.get(key)||0)+1;
+  emaBuildVersion.set(key,revision);
+  // K-line cache is the first display source; EMA verification/rebuild never blocks it.
+  view.setCandles(rows);
+  if(previousActiveKey!==key)view.setVegasEmaCandles([],{},false);
+  else view.setVegasEmaCandles(rows,null,true);
   view.setHistoryStatus(symbol,check.closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(check.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
+  void prepareEmaDisplay(key,rows,tf,token,revision,previousActiveKey).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
   return true;
  }
  async function fetchLatest(contract,tf){return (await request("/api/v2/mix/market/candles",{symbol:contract,productType:PRODUCT,granularity:WS_INTERVALS[tf],limit:1000,kLineType:"market"})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
@@ -200,14 +241,16 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
    const merged=merge(activeRows,rows);
    if(activeToken===selectionToken&&current.symbol===instrument.symbol&&current.contract===contract&&current.timeframe===tf){
-    const previousLatest=activeRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
+    const previousRows=activeRows,previousLatest=previousRows.at(-1)?.t??0,latest=merged.at(-1)?.t??0;
     const candleRolled=latest>previousLatest;
+    const previousEma=getHotEma(key,previousRows,tf,Date.now()+serverOffset);
     activeKey=key;activeRows=merged;
     emaBuildVersion.set(key,(emaBuildVersion.get(key)||0)+1);
     // Paint the exchange update before local persistence or background repair.
     view.setCandles(merged);
     if(candleRolled){
-     const computed=emaArrays(merged,tf,Date.now()+serverOffset);
+     const now=Date.now()+serverOffset,computed=previousEma?incrementalEmaArrays(previousRows,merged,tf,now,previousEma):emaArrays(merged,tf,now);
+     setHotEma(key,merged,computed.values,tf,now);
      view.setVegasEmaCandles(merged,computed.values);
      void writeEma(key,computed.signature,computed.values,computed.closed.length,computed.timestamps).catch(error=>emit("realtime-ema-cache-write-failed",{symbol:instrument.symbol,timeframe:tf,error:String(error)}));
     }else{
