@@ -219,7 +219,7 @@ test("V13 preserves V11 drawing and viewport isolation",async()=>{
 test("V13 app update and service worker use isolated release/cache namespaces",async()=>{
  const updater=await read("app-update.js"),worker=await read("service-worker.js"),version=JSON.parse(await read("version.json"));
  assert.ok(updater.includes("vegas-v13-update-reload:"));
- assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v13-static-"));assert.equal(version.version,"v13-bitget-20261219-02");
+ assert.ok(runtime.includes("get maintenanceState(){return controller?.maintenanceState||null;}"));assert.ok(worker.includes("vegas-v13-static-"));assert.equal(version.version,"v13-bitget-20261219-03");
 });
 test("CI does not deploy automatically",async()=>{
  const workflow=await read(".github/workflows/ci.yml");
