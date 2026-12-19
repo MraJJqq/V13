@@ -98,78 +98,77 @@ function startMarketSubscriptions(){
 }
 function clearRotationTimers(){if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}if(transitionTimer!==null){clearTimeout(transitionTimer);transitionTimer=null;}}
 function desiredTarget(){return queuedTarget||activeTarget||{symbolIndex:logoIndex,timeframe};}
-async function beginTransition(target){
+function beginTransition(target){
  if(destroyed||hidden())return;
  const next={symbolIndex:target.symbolIndex,timeframe:target.timeframe};
  if(next.symbolIndex===logoIndex&&next.timeframe===timeframe){scheduleSymbolRotation();return;}
- transitionActive=true;activeTarget=next;const previousState={symbolIndex:logoIndex,timeframe},run=++transitionRun;
+ transitionActive=true;activeTarget=next;
+ const previousState={symbolIndex:logoIndex,timeframe},run=++transitionRun;
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
  const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
- if(!symbolChanged&&timeframeChanged){
-  app.classList.add("is-symbol-transitioning");
-  timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
-  // Start loading the target timeframe immediately while the existing 1.5s fade-out runs.
-  const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex],selectionStarted=Date.now();
-  let applied=false;
-  try{applied=await controller.select(item.symbol,item.contract,timeframe);}
-  catch(error){console.warn("[V13] timeframe selection failed",error);}
-  if(destroyed||hidden()||run!==transitionRun)return;
-  const fadeRemaining=Math.max(0,1500-(Date.now()-selectionStarted));
-  if(fadeRemaining>0)await new Promise(resolve=>setTimeout(resolve,fadeRemaining));
-  if(destroyed||hidden()||run!==transitionRun)return;
-  const selected=controllerState();
-  const committed=applied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===timeframe;
-  if(!committed){
-   console.warn("[V13] timeframe selection not committed; restoring previous timeframe",{
-    expected:{symbol:item.symbol,contract:item.contract,timeframe},
-    actual:{symbol:selected.symbol,contract:selected.contract,timeframe},
-    selectionApplied:applied
-   });
-   timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}
-   sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
-   if(previousItem){
-    try{
-     const restored=await controller.select(previousItem.symbol,previousItem.contract,timeframe),state=controllerState();
-     if(restored!==true||state.symbol!==previousItem.symbol||state.contract!==previousItem.contract||state.timeframe!==timeframe){
-      console.warn("[V13] previous timeframe restore not committed",{restored,actual:state});
-     }
-    }catch(error){console.warn("[V13] previous timeframe restore failed",error);}
-   }
-  }
-  if(destroyed||hidden()||run!==transitionRun)return;
-  // New candles are now committed and the fade-out has elapsed; fade them in.
-  app.classList.remove("is-symbol-transitioning");
-  transitionTimer=setTimeout(()=>{
-   transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
-   transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;
-   if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
-   else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
-  },1500);
-  return;
- }
+ // Keep the outgoing K-line and EMA hidden until the target selection is committed.
  app.classList.add("is-symbol-transitioning");
  if(symbolChanged)sendLogoSymbol(next.symbolIndex);
  transitionTimer=setTimeout(async()=>{
-  transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
+  transitionTimer=null;
+  if(destroyed||hidden()||run!==transitionRun)return;
   logoIndex=next.symbolIndex;
-  if(timeframeChanged){timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);}
-  const item=sessionQueue[logoIndex];
+  if(timeframeChanged){
+   timeframe=next.timeframe;
+   try{localStorage.setItem(STORAGE,timeframe)}catch{}
+   if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);
+   sendLogoTimeframe(timeframe);
+  }
+  const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
   if(symbolChanged)drawingTools.setSymbol(item.symbol);
-  let selected=false;try{selected=await controller.select(item.symbol,item.contract,timeframe);}catch(error){console.warn("[V13] selection failed",error);}
+  let selectionApplied=false;
+  try{selectionApplied=await controller.select(item.symbol,item.contract,timeframe);}
+  catch(error){console.warn("[V13] viewport selection failed",error);}
   if(destroyed||hidden()||run!==transitionRun)return;
-  const state=controllerState(),selectionCommitted=state.symbol===item.symbol&&state.contract===item.contract&&state.timeframe===timeframe;
-  if(!selectionCommitted){
-   const prior=sessionQueue[previousState.symbolIndex];logoIndex=previousState.symbolIndex;timeframe=previousState.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}sendLogoState(logoIndex,timeframe);sendTimeframeState(timeframe);if(prior)drawingTools.setSymbol(prior.symbol);
-   if(prior)await controller.select(prior.symbol,prior.contract,timeframe);
-  }else if(!selected)console.warn("[V13] selected cache displayed, integrity repair remains pending");
-  if(destroyed||hidden()||run!==transitionRun)return;
+  const selected=controllerState();
+  const committed=selectionApplied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===timeframe;
+  if(!committed){
+   console.warn("[V13] viewport selection not committed; restoring the last committed state",{
+    expected:{symbol:item.symbol,contract:item.contract,timeframe},
+    actual:{symbol:selected.symbol,contract:selected.contract,timeframe},
+    selectionApplied
+   });
+   if(!previousItem){transitionActive=false;activeTarget=null;return;}
+   logoIndex=previousState.symbolIndex;
+   timeframe=previousState.timeframe;
+   try{localStorage.setItem(STORAGE,timeframe)}catch{}
+   sendLogoState(logoIndex,timeframe);
+   sendTimeframeState(timeframe);
+   drawingTools.setSymbol(previousItem.symbol);
+   let restored=false;
+   try{restored=await controller.select(previousItem.symbol,previousItem.contract,timeframe);}
+   catch(error){console.warn("[V13] previous viewport restore failed",error);}
+   if(destroyed||hidden()||run!==transitionRun)return;
+   const state=controllerState();
+   const restoredOk=restored===true&&state.symbol===previousItem.symbol&&state.contract===previousItem.contract&&state.timeframe===timeframe;
+   if(restoredOk)app.classList.remove("is-symbol-transitioning");
+   else console.error("[V13] previous viewport restore not committed; keeping viewport hidden",{restored,actual:state});
+   transitionActive=false;activeTarget=null;
+   const queued=queuedTarget;queuedTarget=null;
+   if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
+   else if(restoredOk&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
+   return;
+  }
+  // The target K-line and EMA are committed; only now begin the incoming fade.
   app.classList.remove("is-symbol-transitioning");
-  transitionTimer=setTimeout(()=>{transitionTimer=null;if(run!==transitionRun)return;transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},1500);
+  transitionTimer=setTimeout(()=>{
+   transitionTimer=null;
+   if(destroyed||hidden()||run!==transitionRun)return;
+   transitionActive=false;activeTarget=null;
+   const queued=queuedTarget;queuedTarget=null;
+   if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
+   else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
+  },1500);
  },1500);
 }
 function resolveSupportedIndex(index,direction=1){if(!sessionQueue.length)return -1;let candidate=((index%sessionQueue.length)+sessionQueue.length)%sessionQueue.length;for(let n=0;n<sessionQueue.length;n++){if(activeUniverse.some(item=>item.symbol===sessionQueue[candidate].symbol))return candidate;candidate=(candidate+direction+sessionQueue.length)%sessionQueue.length;}return -1;}
 function requestTransition(patch){if(destroyed||hidden()||!sessionQueue.length)return;const next={...desiredTarget(),...patch};if(Object.hasOwn(patch,"symbolIndex")){next.symbolIndex=resolveSupportedIndex(next.symbolIndex,1);if(next.symbolIndex<0)return;}if(transitionActive){queuedTarget=next;return;}if(next.symbolIndex===logoIndex&&next.timeframe===timeframe)return;beginTransition(next);}
-function switchTimeframe(next){if(!TIMEFRAMES.includes(next)||next===desiredTarget().timeframe)return;try{localStorage.setItem(STORAGE,next)}catch{}requestTransition({timeframe:next});}
+function switchTimeframe(next){if(!TIMEFRAMES.includes(next)||next===desiredTarget().timeframe)return;requestTransition({timeframe:next});}
 function scheduleSymbolRotation(){if(destroyed||hidden()||interactionLocks.size||userRotationPaused||transitionActive)return;if(rotationTimer!==null)clearTimeout(rotationTimer);rotationTimer=setTimeout(()=>{rotationTimer=null;requestTransition({symbolIndex:(logoIndex+1)%sessionQueue.length});},7000);}
 function transitionToIndex(index){if(destroyed||hidden()||interactionLocks.size||!sessionQueue.length)return;const normalized=resolveSupportedIndex(index,index>=desiredTarget().symbolIndex?1:-1);if(normalized<0||normalized===desiredTarget().symbolIndex)return;requestTransition({symbolIndex:normalized});}
 lifecycle.listen(document,"keydown",event=>{if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;const t=event.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(destroyed||hidden()||interactionLocks.size||!sessionQueue.length)return;event.preventDefault();transitionToIndex(desiredTarget().symbolIndex+(event.key==="ArrowRight"?1:-1));},{capture:true,passive:false});
