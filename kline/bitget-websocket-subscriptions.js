@@ -34,7 +34,7 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
  function checkTickerHealth(){
   if(destroyed||suspended||isHidden()||socket?.readyState!==WebSocket.OPEN)return;
   const now=Date.now();
-  for(const item of instruments){
+  for(const item of tickerInstruments){
    const last=tickerLastSeen.get(item.contract)||now;
    if(now-last>=tickerStaleMs)retryTicker(item.contract,"no-ticker-update");
   }
@@ -46,10 +46,11 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
   socket.onopen=()=>{
    if(id!==generation)return;attempts=0;
    const args=[];
-   for(const item of instruments){args.push({instType:"USDT-FUTURES",channel:"ticker",instId:item.contract});for(const [tf,interval] of Object.entries(INTERVALS))args.push({instType:"USDT-FUTURES",channel:"candle"+interval,instId:item.contract})}
+   for(const item of tickerInstruments)args.push({instType:"USDT-FUTURES",channel:"ticker",instId:item.contract});
+   for(const item of instruments)for(const [tf,interval] of Object.entries(INTERVALS))args.push({instType:"USDT-FUTURES",channel:"candle"+interval,instId:item.contract});
    for(const arg of args)expected.add([arg.instType,arg.channel,arg.instId].join("|"));
    for(let i=0;i<args.length;i+=40)socket.send(JSON.stringify({op:"subscribe",args:args.slice(i,i+40)}));
-   const openedAt=Date.now();for(const item of instruments)tickerLastSeen.set(item.contract,openedAt);
+   const openedAt=Date.now();for(const item of tickerInstruments)tickerLastSeen.set(item.contract,openedAt);
    emit("subscribing",{expected:expected.size});
    ackTimer=setTimeout(()=>{
     ackTimer=null;
@@ -85,7 +86,7 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
    }
    const arg=message.arg||{},channel=String(arg.channel||"");
    if(!Array.isArray(message.data))return;
-   const instrument=instruments.find(item=>item.contract===arg.instId);if(!instrument)return;
+   const instrument=(channel==="ticker"?tickerInstruments:instruments).find(item=>item.contract===arg.instId);if(!instrument)return;
    const pushTime=Number(message.ts)||Date.now(),action=message.action||"update";
    if(channel==="ticker"){
     const series=instrument.contract+"|ticker",previous=lastPush.get(series)||0;if(pushTime<previous)return;
