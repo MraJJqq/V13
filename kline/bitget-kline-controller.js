@@ -202,7 +202,8 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    let rows=await readSeries(key),meta=await readMeta(key);
    const latest=await retry(()=>fetchLatest(instrument.contract,tf));
    rows=merge(rows,latest);if(latest.length){await writeRows(key,latest,"rest-latest",requestStartedAt);rows=await readSeries(key);lastBySeries.set(key,rows.at(-1)?.t??0);}
-   if(current.symbol===instrument.symbol&&current.contract===instrument.contract&&current.timeframe===tf){const liveMeta=await readMeta(key),liveCheck=integrity(rows,tf,Date.now()+serverOffset);await applyView(rows,liveMeta,Boolean(liveMeta?.historyBoundaryReached&&liveCheck.ok),requestSelectionToken,instrument.symbol,instrument.contract,tf);}
+   // Keep the cached snapshot on screen while REST repair runs; publish one repaired
+   // snapshot at completion instead of rebuilding EMA during the intermediate stage.
    let pageCount=0,historyBoundaryReached=meta?.historyBoundaryReached===true&&!forceHistory;
    let cursor=rows[0]?.t??Math.floor((Date.now()+serverOffset)/1000);
    if(!historyBoundaryReached){
@@ -259,12 +260,9 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    const meta=await metaPromise;
    if(token!==selectionToken)return false;
    const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true);
-   activeMeta=meta;
+   activeMeta=meta;activeVerified=verified;
    view.setHistoryStatus(symbol,Number.isFinite(meta?.closedCount)?meta.closedCount:0,verified,verified?(meta.closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
-   void repairSeries(instrument,tf).then(async rows=>{
-    if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
-    const latestMeta=await readMeta(key);await applyView(rows,latestMeta,Boolean(latestMeta?.historyBoundaryReached),token,symbol,contract,tf);
-   }).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
+   void repairSeries(instrument,tf).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
    return true;
   }catch(error){if(token===selectionToken){const rows=await readSeries(key).catch(()=>[]);const meta=await readMeta(key).catch(()=>null);const quick=integrity(rows,tf,Date.now()+serverOffset),cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok);await applyView(rows,meta,cachedVerified,token,symbol,contract,tf);emit("selection-failed",{symbol,timeframe:tf,error:String(error)});}return false;}
  }
