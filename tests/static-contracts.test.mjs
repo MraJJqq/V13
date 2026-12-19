@@ -9,6 +9,7 @@ const read=async p=>readFile(path.join(root,p),"utf8");
 const controller=await read("kline/bitget-kline-controller.js");
 const ws=await read("kline/bitget-websocket-subscriptions.js");
 const runtime=await read("modules/v13-runtime.js");
+const logo=await read("modules/logo/logo.js");
 const wheel=await read("modules/timeframe-switch/index.html");
 const index=await read("index.html");
 test("all JavaScript modules parse",async()=>{
