@@ -263,7 +263,7 @@ window.setCardOrder=function(symbols){
 
 /* 行情接口：只写缓存，文字由主循环节流刷新 */
 window.updateQuotes=function(l){
-  for(var k=0;k<l.length;k++){var q=l[k],i=q[0];if(i>=0&&i<N&&Number.isFinite(q[1])&&q[1]>0){price[i]=q[1];if(Number.isFinite(q[2])&&q[2]>0)open[i]=q[2];dirty[i]=1;needFlush=true}}
+  for(var k=0;k<l.length;k++){var q=l[k],i=q[0];if(i>=0&&i<N&&Number.isFinite(q[1])&&q[1]>0){price[i]=q[1];open[i]=Number.isFinite(q[2])&&q[2]>0?q[2]:0;dirty[i]=1;needFlush=true}}
   wake();
 };
 
