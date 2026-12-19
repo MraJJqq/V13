@@ -86,10 +86,21 @@ test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
  assert.ok(controller.includes("values.length!==requiredLength"));
  assert.ok(controller.includes("emaBuildVersion"));
 });
-test("EMA view updates merge the latest persisted candles and retain timestamp-matched EMA while history is incomplete",()=>{
- assert.ok(controller.includes("const key=seriesKey(contract,tf),persistedRows=await readSeries(key).catch(()=>[]);"));
- assert.ok(controller.includes("rows=merge(rows,persistedRows);"));
+test("K-line cache displays immediately while EMA cache verification and rebuild run in the background",()=>{
+ const apply=controller.slice(controller.indexOf("async function applyView("),controller.indexOf("async function fetchLatest("));
+ assert.ok(apply.indexOf("view.setCandles(rows)")>=0);
+ assert.ok(apply.indexOf("view.setCandles(rows)")<apply.indexOf("prepareEmaDisplay("));
+ assert.ok(!apply.includes("await readEma("));
+ assert.ok(controller.includes("const hotEmaCache=new Map()"));
+ assert.ok(controller.includes("async function prepareEmaDisplay("));
+ assert.ok(controller.includes("emaCacheMatches(cached,rows,tf,now)"));
  assert.ok(controller.includes("view.setVegasEmaCandles(rows,null,true);"));
+});
+test("newly closed candles update EMA incrementally from the previous closed EMA",()=>{
+ assert.ok(controller.includes("advanceEmaValue, seedEmaValue"));
+ assert.ok(controller.includes("function incrementalEmaArrays("));
+ assert.ok(controller.includes("getHotEmaForRollover(key,previousRows,tf"));
+ assert.ok(controller.includes("setHotEma(key,merged,computed.values,tf,now)"));
 });
 test("EMA is calculated from closed candles only and seeded from earliest available history",()=>{
  assert.ok(controller.includes("function closedRows(rows,tf,now){return rows.filter(row=>row.t+TF[tf]<=now/1000);}"));
