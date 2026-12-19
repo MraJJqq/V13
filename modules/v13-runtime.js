@@ -108,7 +108,6 @@ function beginTransition(target){
  if(!symbolChanged&&timeframeChanged){
   app.classList.add("is-symbol-transitioning");
   timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
-  const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
   // Start loading the target timeframe immediately while the existing 1.5s fade-out runs.
   const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex],selectionStarted=Date.now();
   let applied=false;
