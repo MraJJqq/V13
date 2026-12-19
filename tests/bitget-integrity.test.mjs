@@ -67,13 +67,21 @@ test("selection commits cached K-lines and EMA without awaiting full backfill", 
  assert.doesNotMatch(select[0],/await repairSeries\(instrument,tf\)/);
 });
 
-test("timeframe-only switch skips full K-line fade while symbol switch retains it", async () => {
+test("all V13 transitions fade out before selection and fade in only after commit", async () => {
  const source=await readFile(new URL("../modules/v13-runtime.js",import.meta.url),"utf8");
- const transition=source.match(/function beginTransition\(target\)\{[\s\S]*?\n\}/);
+ const transition=source.match(/function beginTransition\\(target\\)\\{[\\s\\S]*?\\n\\}/);
  assert.ok(transition,"beginTransition must exist");
- assert.match(transition[0],/if\(!symbolChanged&&timeframeChanged\)/);
- assert.match(transition[0],/controller\.select\(item\.symbol,item\.contract,timeframe\)/);
- assert.match(transition[0],/app\.classList\.add\("is-symbol-transitioning"\)/);
+ assert.doesNotMatch(transition[0],/if\\(!symbolChanged&&timeframeChanged\\)/);
+ const body=transition[0];
+ const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
+ const fadeDelay=body.indexOf("},1500);");
+ const selection=body.indexOf("controller.select(item.symbol,item.contract,timeframe)");
+ const verification=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
+ const fadeIn=body.indexOf('app.classList.remove("is-symbol-transitioning")');
+ assert.ok(fadeOut>=0&&fadeDelay>fadeOut&&selection>fadeDelay,"selection starts only after the 1.5s fade-out");
+ assert.ok(verification>selection&&fadeIn>verification,"incoming fade starts only after selection verification");
+ assert.match(body,/timeframe=previousState.timeframe/);
+ assert.match(body,/controller.select\\(previousItem.symbol,previousItem.contract,timeframe\\)/);
 });
 
 test("cached K-lines paint before EMA verification or rebuild", async () => {
