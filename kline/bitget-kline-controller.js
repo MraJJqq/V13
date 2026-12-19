@@ -237,7 +237,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    cached?.emaBuildVersion===EMA_BUILD_VERSION&&cached.signature===emaSourceSignature(closed)&&cached.closedCount===closed.length&&
    cached.values&&!valuesLengthMismatch&&!missingPeriods&&!timestampMismatch;
  }
- async function prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract){
+ async function prepareEmaDisplay(key,rows,tf,token,revision,symbol,contract,cachedPayload=undefined){
   const matches=()=>!destroyed&&token===selectionToken&&emaBuildVersion.get(key)===revision&&
    current.symbol===symbol&&current.contract===contract&&current.timeframe===tf;
   const currentRows=()=>activeKey===key&&Array.isArray(activeRows)?activeRows:rows;
@@ -248,7 +248,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(values){if(matches())view.setVegasEmaCandles(targetRows,values);return}
   const displayReady=targetRows.length>0&&gaps(targetRows,tf).length===0&&closedRows(targetRows,tf,now).length>=Math.min(...EMA_DEFS.map(def=>def.period));
   if(!displayReady)return;
-  const cached=await readEma(key).catch(()=>null);
+  const cached=cachedPayload===undefined?await readEma(key).catch(()=>null):cachedPayload;
   if(!matches())return;
   targetRows=currentRows();now=Date.now()+serverOffset;
   if(emaCacheMatches(cached,targetRows,tf,now)){
@@ -349,10 +349,11 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   if(!LABELS.includes(tf))return false;const instrument=instruments.find(item=>item.symbol===symbol&&item.contract===contract);if(!instrument)return false;
   const token=++selectionToken;current={symbol,contract,timeframe:tf};const key=seriesKey(contract,tf);
   try{
-   // Only the K-line series read is on the first-paint critical path.
+   // Start persistent K-line and EMA reads together; only K-line controls first paint.
    const hot=getHotSeries(key);
    const hotEma=hot?getHotEma(key,hot):null;
    const seriesPromise=hot?Promise.resolve(hot):readSeries(key);
+   const emaPromise=hotEma?Promise.resolve(null):readEma(key).catch(error=>{emit("ema-cache-read-failed",{symbol,timeframe:tf,error:String(error)});return null;});
    const metaPromise=readMeta(key).catch(()=>null);
    const cached=await seriesPromise;
    if(token!==selectionToken)return false;
@@ -360,7 +361,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
    if(hotEma)await applyView(cached,verifiedMeta,false,token,symbol,contract,tf,hotEma);
    else await applyView(cached,verifiedMeta,false,token,symbol,contract,tf,null,true);
    emit("cache-shown",{symbol,timeframe:tf,count:cached.length,verified:false,source:hot?"memory":"indexeddb",emaSynchronized:Array.isArray(hotEma)});
-   // Metadata and EMA are hydrated after the cached K-line is already visible.
+   // Metadata and EMA hydrate after K-line first paint; EMA reuses the parallel read.
    void metaPromise.then(meta=>{
     if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
     const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true);
@@ -369,8 +370,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
     activeMeta=meta;activeVerified=verified;
    });
    if(!hotEma){
-    void (async()=>{
-     const payload=await readEma(key).catch(error=>{emit("ema-cache-read-failed",{symbol,timeframe:tf,error:String(error)});return null;});
+    void emaPromise.then(payload=>{
      if(token!==selectionToken||current.symbol!==symbol||current.contract!==contract||current.timeframe!==tf)return;
      const now=Date.now()+serverOffset;
      if(payload&&emaCacheMatches(payload,cached,tf,now)){
@@ -379,9 +379,9 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
       emit("ema-cache-display-ready",{symbol,timeframe:tf,count:cached.length,source:"selection-cache",synchronized:true});
      }else{
       const revision=emaBuildVersion.get(key)||0;
-      void prepareEmaDisplay(key,cached,tf,token,revision,symbol,contract).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
+      void prepareEmaDisplay(key,cached,tf,token,revision,symbol,contract,payload).catch(error=>emit("ema-cache-background-failed",{symbol,timeframe:tf,error:String(error)}));
      }
-    })();
+    });
    }
    void repairSeries(instrument,tf).catch(error=>{if(token===selectionToken)emit("selection-repair-pending",{symbol,timeframe:tf,error:String(error)});});
    return true;
