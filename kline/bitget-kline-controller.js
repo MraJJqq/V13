@@ -25,16 +25,37 @@ function scheduleRestRequest(dedupeKey,priority,run){
  const task={dedupeKey,priority:priority==="latest"?0:priority==="recovery"?0:20,sequence:restSequence++,run,resolve,reject,promise};
  restInFlight.set(dedupeKey,promise);restQueue.push(task);pumpRestQueue();return promise;
 }
+async function acquireIndexedDbLease(key){
+ const d=await db(),owner=(globalThis.crypto?.randomUUID?.()||String(Date.now())+"-"+Math.random()),leaseKey="vegas-v13-bitget-series:"+key,ttl=30000;
+ for(let attempt=0;attempt<80;attempt++){
+  const acquired=await new Promise((resolve,reject)=>{
+   const tx=d.transaction("leases","readwrite"),store=tx.objectStore("leases"),get=store.get(leaseKey);let ok=false;
+   get.onsuccess=()=>{const lease=get.result,now=Date.now();if(!lease||lease.expiresAt<=now||lease.owner===owner){store.put({key:leaseKey,owner,expiresAt:now+ttl});ok=true;}};
+   tx.oncomplete=()=>resolve(ok);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("IndexedDB lease transaction aborted"));
+  });
+  if(acquired)return async()=>new Promise((resolve,reject)=>{
+   const tx=d.transaction("leases","readwrite"),store=tx.objectStore("leases"),get=store.get(leaseKey);
+   get.onsuccess=()=>{if(get.result?.owner===owner)store.delete(leaseKey);};
+   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+  });
+  await delay(100+Math.floor(Math.random()*100));
+ }
+ throw new Error("Timed out waiting for IndexedDB series write lease: "+key);
+}
 async function withSeriesWriteLock(key,work){
  const previous=seriesWriteQueues.get(key)||Promise.resolve();let release;
  const gate=new Promise(resolve=>{release=resolve});
  const tail=previous.catch(()=>{}).then(()=>gate);seriesWriteQueues.set(key,tail);
  await previous.catch(()=>{});
+ let releaseLease=null;
  try{
   const locks=globalThis.navigator?.locks;
   if(locks?.request)return await locks.request("vegas-v13-bitget-series:"+key,{mode:"exclusive"},work);
+  releaseLease=await acquireIndexedDbLease(key);
   return await work();
- }finally{release();if(seriesWriteQueues.get(key)===tail)seriesWriteQueues.delete(key)}
+ }finally{
+  try{await releaseLease?.()}finally{release();if(seriesWriteQueues.get(key)===tail)seriesWriteQueues.delete(key)}
+ }
 }
 const seriesKey=(contract,tf)=>"bitget-usdt:"+contract+":"+tf;
 function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?28800000:0;return Math.floor((ms+offset)/step)*step-offset;}
@@ -107,7 +128,7 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  if(hotCacheChannel)hotCacheChannel.onmessage=event=>{const key=event.data?.key;if(typeof key==="string"){hotSeriesCache.delete(key);hotMetaCache.delete(key);hotEmaCache.delete(key)}};
  function invalidateHotCaches(key){hotSeriesCache.delete(key);hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}}
  const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V13 Bitget state]",error)}};
- const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v13-bitget-cache",3);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});if(!d.objectStoreNames.contains("maintenance"))d.createObjectStore("maintenance",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
+ const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v13-bitget-cache",3);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});if(!d.objectStoreNames.contains("maintenance"))d.createObjectStore("maintenance",{keyPath:"key"});if(!d.objectStoreNames.contains("leases"))d.createObjectStore("leases",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
  async function request(path,params={},signal,priority="history",key="global"){
   const url=new URL(API+path);for(const [name,value] of Object.entries(params))if(value!==undefined&&value!==null)url.searchParams.set(name,String(value));
   const dedupeKey=String(key)+"|"+url.href;
