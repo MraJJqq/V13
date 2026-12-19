@@ -7,6 +7,35 @@ const TF=Object.freeze({"15m":900,"30m":1800,"1H":3600,"4H":14400,"D":86400});
 const LABELS=Object.freeze(Object.keys(TF));
 const PAGE=200,WINDOW=90*86400000,MAX_PAGES=1000,EMA_BUILD_VERSION=3;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const REST_CONCURRENCY=3;
+let restActive=0,restHistoryActive=0,restSequence=0;
+const restQueue=[],restInFlight=new Map(),seriesWriteQueues=new Map();
+function pumpRestQueue(){
+ while(restActive<REST_CONCURRENCY&&restQueue.length){
+  restQueue.sort((a,b)=>a.priority-b.priority||a.sequence-b.sequence);
+  const index=restQueue.findIndex(task=>task.priority===0||restHistoryActive<REST_CONCURRENCY-1);
+  if(index<0)break;
+  const task=restQueue.splice(index,1)[0];restActive++;if(task.priority>0)restHistoryActive++;
+  Promise.resolve().then(task.run).then(task.resolve,task.reject).finally(()=>{restActive--;if(task.priority>0)restHistoryActive--;if(task.dedupeKey&&restInFlight.get(task.dedupeKey)===task.promise)restInFlight.delete(task.dedupeKey);pumpRestQueue();});
+ }
+}
+function scheduleRestRequest(dedupeKey,priority,run){
+ const existing=restInFlight.get(dedupeKey);if(existing)return existing;
+ let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});
+ const task={dedupeKey,priority:priority==="latest"?0:priority==="recovery"?0:20,sequence:restSequence++,run,resolve,reject,promise};
+ restInFlight.set(dedupeKey,promise);restQueue.push(task);pumpRestQueue();return promise;
+}
+async function withSeriesWriteLock(key,work){
+ const previous=seriesWriteQueues.get(key)||Promise.resolve();let release;
+ const gate=new Promise(resolve=>{release=resolve});
+ const tail=previous.catch(()=>{}).then(()=>gate);seriesWriteQueues.set(key,tail);
+ await previous.catch(()=>{});
+ try{
+  const locks=globalThis.navigator?.locks;
+  if(locks?.request)return await locks.request("vegas-v13-bitget-series:"+key,{mode:"exclusive"},work);
+  return await work();
+ }finally{release();if(seriesWriteQueues.get(key)===tail)seriesWriteQueues.delete(key)}
+}
 const seriesKey=(contract,tf)=>"bitget-usdt:"+contract+":"+tf;
 function align(ms,tf){const step=TF[tf]*1000,offset=tf==="D"?28800000:0;return Math.floor((ms+offset)/step)*step-offset;}
 function normalize(raw){
@@ -79,13 +108,16 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
  function invalidateHotCaches(key){hotSeriesCache.delete(key);hotMetaCache.delete(key);try{hotCacheChannel?.postMessage({key})}catch(_){}}
  const emit=(status,extra={})=>{try{onState({status,...extra})}catch(error){console.warn("[V13 Bitget state]",error)}};
  const db=()=>{if(dbPromise)return dbPromise;dbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open("vegas-v13-bitget-cache",2);request.onupgradeneeded=()=>{const d=request.result;if(!d.objectStoreNames.contains("candles")){const s=d.createObjectStore("candles",{keyPath:["key","t"]});s.createIndex("series","key",{unique:false});}if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta",{keyPath:"key"});if(!d.objectStoreNames.contains("ema"))d.createObjectStore("ema",{keyPath:"key"});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});return dbPromise;};
- async function request(path,params={},signal){
-  diagnostics.restRequests++;
-  const url=new URL(API+path);for(const [key,value] of Object.entries(params))if(value!==undefined&&value!==null)url.searchParams.set(key,String(value));
-  const response=await fetch(url,{cache:"no-store",signal,headers:{Accept:"application/json"}});
-  if(!response.ok)throw new Error("Bitget HTTP "+response.status);
-  const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget API "+(json.code||"invalid")+" "+(json.msg||""));
-  return json.data;
+ async function request(path,params={},signal,priority="history",key="global"){
+  const url=new URL(API+path);for(const [name,value] of Object.entries(params))if(value!==undefined&&value!==null)url.searchParams.set(name,String(value));
+  const dedupeKey=String(key)+"|"+url.href;
+  return scheduleRestRequest(dedupeKey,priority,async()=>{
+   diagnostics.restRequests++;
+   const response=await fetch(url,{cache:"no-store",signal,headers:{Accept:"application/json"}});
+   if(!response.ok)throw new Error("Bitget HTTP "+response.status);
+   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget API "+(json.code||"invalid")+" "+(json.msg||""));
+   return json.data;
+  });
  }
  async function retry(fn,attempts=4){let error;for(let i=0;i<attempts;i++){try{return await fn();}catch(e){error=e;if(i===attempts-1)break;await delay(Math.min(8000,500*2**i));}}throw error;}
  async function syncServerTime(){lastServerSyncAttemptAt=Date.now();const before=Date.now(),response=await fetch(API+"/api/v2/public/time",{cache:"no-store"});if(!response.ok)throw new Error("Bitget server time HTTP "+response.status);const json=await response.json(),time=Number(json.data?.serverTime??json.data?.server_time),after=Date.now();if(!Number.isFinite(time))throw new Error("Bitget server time invalid");serverOffset=time-(before+after)/2;lastServerSyncAt=after;return serverOffset;}
@@ -197,9 +229,9 @@ export function createBitgetKlineController({view,instruments,isHidden=()=>false
   view.setHistoryStatus(symbol,closedCount,Boolean(verified&&meta?.historyBoundaryReached),verified&&meta?.historyBoundaryReached?(closedCount>=676?"ready":"exchange-history-exhausted"):"incomplete",null,tf);
   return true;
  }
- async function fetchLatest(contract,tf){return (await request("/api/v2/mix/market/candles",{symbol:contract,productType:PRODUCT,granularity:WS_INTERVALS[tf],limit:1000,kLineType:"market"})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
+ async function fetchLatest(contract,tf){return (await request("/api/v2/mix/market/candles",{symbol:contract,productType:PRODUCT,granularity:WS_INTERVALS[tf],limit:1000,kLineType:"market"},undefined,"latest",seriesKey(contract,tf))).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);}
  async function fetchHistory(contract,tf,start,end){
-  return (await request("/api/v2/mix/market/history-candles",{symbol:contract,productType:PRODUCT,granularity:WS_INTERVALS[tf],limit:PAGE,kLineType:"market",startTime:align(start,tf),endTime:align(end,tf)})).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
+  return (await request("/api/v2/mix/market/history-candles",{symbol:contract,productType:PRODUCT,granularity:WS_INTERVALS[tf],limit:PAGE,kLineType:"market",startTime:align(start,tf),endTime:align(end,tf)},undefined,"history",seriesKey(contract,tf))).map(normalize).filter(Boolean).sort((a,b)=>a.t-b.t);
  }
  async function repairSeries(instrument,tf,{forceHistory=false}={}){
   if(destroyed)throw new Error("controller destroyed");const key=seriesKey(instrument.contract,tf);
