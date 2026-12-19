@@ -88,7 +88,7 @@ test("cache/time integrity requires internal continuity and latest closed candle
  assert.ok(controller.includes("function expected(tf,now)"));
  assert.ok(controller.includes("lastServerSyncAttemptAt>5*60*1000"));
  assert.ok(controller.includes("lag===0"));
- assert.ok(controller.includes("verified=Boolean(meta?.historyBoundaryReached&&quick.ok)"));
+ assert.ok(controller.includes("const verified=Boolean(meta?.historyBoundaryReached&&meta?.complete===true)"));
  assert.ok(controller.includes("cachedVerified=Boolean(meta?.historyBoundaryReached&&quick.ok)"));
  assert.ok(controller.includes('complete:false,integrityPending:true'));
 });
@@ -102,6 +102,12 @@ test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
  assert.ok(controller.includes("ingestQueues.size>0"));
  assert.ok(controller.includes("values.length!==requiredLength"));
  assert.ok(controller.includes("emaBuildVersion"));
+});
+test("symbol selection reads K-line and EMA caches concurrently and commits a matched snapshot",()=>{
+ assert.ok(controller.includes("const [cached,emaPayload]=await Promise.all([seriesPromise,emaPromise])"));
+ assert.ok(controller.includes("emaCacheMatches(emaPayload.cached,cached,tf,now)"));
+ assert.ok(controller.includes("applyView(cached,meta,verified,token,symbol,contract,tf,cachedEmaValues)"));
+ assert.ok(controller.includes('emit("ema-cache-display-ready"'));
 });
 test("K-line cache displays immediately while EMA cache verification and rebuild run in the background",()=>{
  const apply=controller.slice(controller.indexOf("async function applyView("),controller.indexOf("async function fetchLatest("));
