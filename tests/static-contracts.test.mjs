@@ -218,7 +218,7 @@ test("card prices use native ticker pushes with REST initialization and stale fa
  assert.ok(runtime.includes("cardWsTickerAt"));
  assert.ok(runtime.includes("Date.now()-(cardWsTickerAt.get(contract)||0)<15000"));
  assert.ok(runtime.includes('state.status==="ticker-stale"'));
- assert.ok(!runtime.includes('300000'));
+ assert.ok(runtime.includes('300000'));\n assert.ok(runtime.includes('function startCardQuoteRefreshTimer()'));\n assert.ok(runtime.includes('cardQuoteRefreshPromise'));
 });
 
 test("card ticker startup survives contract-list REST failure and falls back to configured contracts",()=>{
