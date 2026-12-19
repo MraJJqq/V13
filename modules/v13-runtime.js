@@ -112,7 +112,6 @@ function beginTransition(target){
   transitionTimer=null;
   if(destroyed||hidden()||run!==transitionRun)return;
   const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
-  if(symbolChanged)drawingTools.setSymbol(item.symbol);
   let selectionApplied=false;
   try{selectionApplied=await controller.select(item.symbol,item.contract,next.timeframe);}
   catch(error){console.warn("[V13] viewport selection failed",error);}
@@ -182,7 +181,7 @@ function teardown(){if(destroyed)return;destroyed=true;drawingTools.destroy();if
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",hidden());
 lifecycle.listen(window,"beforeunload",teardown,{once:true});
-lifecycle.listen(logoFrame,"load",()=>{if(!hidden()){if(transitionActive&&activeTarget)sendLogoState(activeTarget.symbolIndex,timeframe);else sendLogoState();}});
+lifecycle.listen(logoFrame,"load",()=>{if(!hidden())sendLogoState();});
 lifecycle.listen(timeframeFrame,"load",()=>sendTimeframeState());
 lifecycle.listen(window,"message",event=>{
  if(event.origin!==location.origin)return;
