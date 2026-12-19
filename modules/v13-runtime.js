@@ -106,11 +106,12 @@ function beginTransition(target){
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
  const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
  if(!symbolChanged&&timeframeChanged){
-  const transitionStarted=Date.now();
   app.classList.add("is-symbol-transitioning");
   timeframe=next.timeframe;try{localStorage.setItem(STORAGE,timeframe)}catch{}if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);sendLogoTimeframe(timeframe);
   const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
-  void (async()=>{
+  // Keep the old candles mounted until the full fade-out has completed.
+  transitionTimer=setTimeout(async()=>{
+   transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
    let applied=false;
    try{applied=await controller.select(item.symbol,item.contract,timeframe);}
    catch(error){console.warn("[V13] timeframe selection failed",error);}
@@ -135,13 +136,15 @@ function beginTransition(target){
     }
    }
    if(destroyed||hidden()||run!==transitionRun)return;
-   const finishTransition=()=>{
+   // New candles are now committed; fade them in, then release the transition lock.
+   app.classList.remove("is-symbol-transitioning");
+   transitionTimer=setTimeout(()=>{
     transitionTimer=null;if(destroyed||hidden()||run!==transitionRun)return;
-    app.classList.remove("is-symbol-transitioning");
-    transitionTimer=setTimeout(()=>{transitionTimer=null;if(run!==transitionRun)return;transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();},1500);
-   };
-   transitionTimer=setTimeout(finishTransition,Math.max(0,1500-(Date.now()-transitionStarted)));
-  })();
+    transitionActive=false;activeTarget=null;const queued=queuedTarget;queuedTarget=null;
+    if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
+    else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
+   },1500);
+  },1500);
   return;
  }
  app.classList.add("is-symbol-transitioning");
