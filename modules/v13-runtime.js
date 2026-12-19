@@ -84,10 +84,10 @@ async function refreshAllCardQuotes(){
   for(const item of INSTRUMENTS){const row=rows.get(item.contract);if(row)publishCardQuote(item.contract,row,"rest")}
  }catch(error){console.warn("[V13 card initial REST]",String(error))}
 }
-function startMarketSubscriptions(){
+function startMarketSubscriptions(instruments=activeUniverse){
  if(subscriptionManager)return;
  subscriptionManager=createBitgetWebSocketSubscriptions({
-  instruments:INSTRUMENTS,
+  instruments,
   onCandle:(contract,tf,rows,meta)=>{
    if(!controllerReady){if(pendingRealtime.length>=500)pendingRealtime.shift();pendingRealtime.push([contract,tf,rows,meta]);return}
    void controller.ingestRealtime(contract,tf,rows,meta).catch(error=>console.warn("[V13 Bitget realtime write]",error));
@@ -104,7 +104,6 @@ function startMarketSubscriptions(){
   }
  });
  if(!hidden())subscriptionManager.start();
- void refreshAllCardQuotes();
 }
 function clearRotationTimers(){if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}if(transitionTimer!==null){clearTimeout(transitionTimer);transitionTimer=null;}}
 function desiredTarget(){return queuedTarget||activeTarget||{symbolIndex:logoIndex,timeframe};}
@@ -118,15 +117,21 @@ function beginTransition(target){
  const targetItem=sessionQueue[next.symbolIndex];
  const logoReady=symbolChanged?prepareLogoSymbol(targetItem.symbol):Promise.resolve(true);
  if(rotationTimer!==null){clearTimeout(rotationTimer);rotationTimer=null;}
- // Keep the outgoing K-line and EMA hidden until the target selection is committed.
- app.classList.add("is-symbol-transitioning");
+ // Only symbol changes use the backup repository's 1.5s outgoing fade.
+ if(symbolChanged){
+  app.classList.add("is-symbol-transitioning");
+ }
  void (async()=>{
   transitionTimer=null;
+  if(destroyed||hidden()||run!==transitionRun)return;
+  if(symbolChanged)await new Promise(resolve=>setTimeout(resolve,1500));
   if(destroyed||hidden()||run!==transitionRun)return;
   const item=targetItem,previousItem=sessionQueue[previousState.symbolIndex];
   let selectionApplied=false;
   try{selectionApplied=await controller.select(item.symbol,item.contract,next.timeframe);}
   catch(error){console.warn("[V13] viewport selection failed",error);}
+  if(destroyed||hidden()||run!==transitionRun)return;
+  if(symbolChanged)await logoReady;
   if(destroyed||hidden()||run!==transitionRun)return;
   const selected=controllerState();
   const committed=selectionApplied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===next.timeframe;
@@ -149,39 +154,40 @@ function beginTransition(target){
    if(destroyed||hidden()||run!==transitionRun)return;
    const state=controllerState();
    const restoredOk=restored===true&&state.symbol===previousItem.symbol&&state.contract===previousItem.contract&&state.timeframe===timeframe;
-   if(restoredOk)app.classList.remove("is-symbol-transitioning");
-   else console.error("[V13] previous viewport restore not committed; keeping viewport hidden",{restored,actual:state});
+   if(symbolChanged&&restoredOk)app.classList.remove("is-symbol-transitioning");
+   else if(symbolChanged&&!restoredOk)console.error("[V13] previous viewport restore not committed; keeping viewport hidden",{restored,actual:state});
    transitionActive=false;activeTarget=null;
    const queued=queuedTarget;queuedTarget=null;
    if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
    else if(restoredOk&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
    return;
   }
-  // Logo preloading is independent: it must not hold the already-painted K-line.
   if(symbolChanged){
-   void logoReady.then(ready=>{
-    if(ready&&!destroyed&&!hidden()&&run===transitionRun)
-     logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_COMMIT",requestId:logoPrepareSequence},location.origin);
-   });
+   logoFrame?.contentWindow?.postMessage({type:"VEGAS_LOGO_COMMIT",requestId:logoPrepareSequence},location.origin);
   }
-  // Commit visible state as soon as the target K-line cache has been painted.
+  // Commit visible state after the target K-line is painted; timeframe-only changes never fade.
   logoIndex=next.symbolIndex;
   timeframe=next.timeframe;
   try{localStorage.setItem(STORAGE,timeframe)}catch{}
   if(timeframeChanged)sendTimeframeState(timeframe);
-  if(symbolChanged)sendLogoSymbol(logoIndex);
   if(symbolChanged||timeframeChanged)sendLogoTimeframe(timeframe);
   if(symbolChanged)drawingTools.setSymbol(item.symbol);
-  // The target K-line and EMA are committed; only now begin the incoming fade.
-  app.classList.remove("is-symbol-transitioning");
-  transitionTimer=setTimeout(()=>{
-   transitionTimer=null;
-   if(destroyed||hidden()||run!==transitionRun)return;
-   transitionActive=false;activeTarget=null;
-   const queued=queuedTarget;queuedTarget=null;
-   if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
-   else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
-  },1500);
+  if(symbolChanged){
+   app.classList.remove("is-symbol-transitioning");
+   transitionTimer=setTimeout(()=>{
+    transitionTimer=null;
+    if(destroyed||hidden()||run!==transitionRun)return;
+    transitionActive=false;activeTarget=null;
+    const queued=queuedTarget;queuedTarget=null;
+    if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
+    else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
+   },1500);
+   return;
+  }
+  transitionActive=false;activeTarget=null;
+  const queued=queuedTarget;queuedTarget=null;
+  if(queued&&(queued.symbolIndex!==logoIndex||queued.timeframe!==timeframe))beginTransition(queued);
+  else if(!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
  })();
 }
 function resolveSupportedIndex(index,direction=1){if(!sessionQueue.length)return -1;let candidate=((index%sessionQueue.length)+sessionQueue.length)%sessionQueue.length;for(let n=0;n<sessionQueue.length;n++){if(activeUniverse.some(item=>item.symbol===sessionQueue[candidate].symbol))return candidate;candidate=(candidate+direction+sessionQueue.length)%sessionQueue.length;}return -1;}
@@ -220,7 +226,7 @@ lifecycle.listen(window,"message",event=>{
  if(event.data?.type==="VEGAS_CARD_SELECT"&&typeof event.data.symbol==="string"){const index=sessionQueue.findIndex(item=>item.symbol===event.data.symbol);if(index>=0)transitionToIndex(index);}
 });
 async function boot(){
- startMarketSubscriptions();
+ void refreshAllCardQuotes();
  try{
   await controller.initialize();
   if(!hidden())await selectSymbol(sessionQueue[logoIndex].symbol);
@@ -241,12 +247,15 @@ async function boot(){
    supported=INSTRUMENTS;
   }
   activeUniverse=supported;universeReady=true;
+  startMarketSubscriptions(activeUniverse);
   const selectedIndex=sessionQueue.findIndex(item=>item.contract===controllerState().contract&&supported.some(x=>x.contract===item.contract));
   const initial=selectedIndex>=0?selectedIndex:sessionQueue.findIndex(item=>supported.some(x=>x.contract===item.contract));
   if(initial>=0){logoIndex=initial;const item=sessionQueue[initial];if(controllerState().contract!==item.contract){drawingTools.setSymbol(item.symbol);if(!hidden())await selectSymbol(item.symbol);}}
   if(!hidden())void controller.repairUniverse({skipActive:true,instruments:activeUniverse});
   startSymbolRotation();sendLogoState();sendTimeframeState();
  }catch(error){
+  activeUniverse=INSTRUMENTS;
+  startMarketSubscriptions(activeUniverse);
   universeReady=true;console.error("[V13 boot]",error);console.warn("V13 Bitget contract validation or startup failed; cached K-lines remain available.");
   if(!hidden()){startSymbolRotation();}
  }
