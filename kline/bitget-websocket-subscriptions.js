@@ -1,7 +1,7 @@
 const URL_PUBLIC="wss://ws.bitget.com/v2/ws/public";
 const INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"});
-export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicker=()=>{},onResync=()=>{},onState=()=>{},isHidden=()=>false,tickerStaleMs=45000,tickerWatchIntervalMs=15000}={}){
- if(!Array.isArray(instruments)||typeof onCandle!=="function")throw new TypeError("Bitget WS requires instruments and onCandle");
+export function createBitgetWebSocketSubscriptions({instruments,tickerInstruments=instruments,onCandle,onTicker=()=>{},onResync=()=>{},onState=()=>{},isHidden=()=>false,tickerStaleMs=45000,tickerWatchIntervalMs=15000}={}){
+ if(!Array.isArray(instruments)||!Array.isArray(tickerInstruments)||typeof onCandle!=="function")throw new TypeError("Bitget WS requires instruments, tickerInstruments and onCandle");
  let socket=null,destroyed=false,suspended=false,generation=0,attempts=0,pingTimer=null,pongTimer=null,reconnectTimer=null,rotationTimer=null,ackTimer=null,tickerWatchTimer=null,expected=new Set(),acknowledged=new Set(),lastPush=new Map(),ackResyncGeneration=0;
  const tickerLastSeen=new Map(),tickerRetryAt=new Map(),tickerRetryCount=new Map(),tickerRetryTimers=new Map();
  const clear=()=>{
