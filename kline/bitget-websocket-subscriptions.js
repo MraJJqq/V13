@@ -2,7 +2,7 @@ const URL_PUBLIC="wss://ws.bitget.com/v2/ws/public";
 const INTERVALS=Object.freeze({"15m":"15m","30m":"30m","1H":"1H","4H":"4H","D":"1D"});
 export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicker=()=>{},onResync=()=>{},onState=()=>{},isHidden=()=>false,tickerStaleMs=45000,tickerWatchIntervalMs=15000}={}){
  if(!Array.isArray(instruments)||typeof onCandle!=="function")throw new TypeError("Bitget WS requires instruments and onCandle");
- let socket=null,destroyed=false,suspended=false,generation=0,attempts=0,pingTimer=null,pongTimer=null,reconnectTimer=null,rotationTimer=null,ackTimer=null,tickerWatchTimer=null,expected=new Set(),acknowledged=new Set(),lastPush=new Map();
+ let socket=null,destroyed=false,suspended=false,generation=0,attempts=0,pingTimer=null,pongTimer=null,reconnectTimer=null,rotationTimer=null,ackTimer=null,tickerWatchTimer=null,expected=new Set(),acknowledged=new Set(),lastPush=new Map(),ackResyncGeneration=0;
  const tickerLastSeen=new Map(),tickerRetryAt=new Map(),tickerRetryCount=new Map(),tickerRetryTimers=new Map();
  const clear=()=>{
   clearInterval(pingTimer);clearTimeout(pongTimer);clearTimeout(reconnectTimer);clearTimeout(rotationTimer);clearTimeout(ackTimer);clearInterval(tickerWatchTimer);
@@ -56,7 +56,9 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
     if(acknowledged.size!==expected.size){
      const missing=[...expected].filter(key=>!acknowledged.has(key));
      emit("subscription-ack-timeout",{acknowledged:acknowledged.size,expected:expected.size,missing:missing.length});
-     for(const key of missing){const [type,channel,contract]=key.split("|");if(type==="USDT-FUTURES"&&channel==="ticker")retryTicker(contract,"ticker-ack-timeout")}
+     const missingCandles=missing.some(key=>key.split("|")[1]?.startsWith("candle"));
+     if(missingCandles){emit("candle-subscription-recovery",{reason:"ack-timeout",missing:missing.length});socket?.close(4002,"candle subscription ack timeout");}
+     else for(const key of missing){const [type,channel,contract]=key.split("|");if(type==="USDT-FUTURES"&&channel==="ticker")retryTicker(contract,"ticker-ack-timeout")}
     }
    },12000);
    tickerWatchTimer=setInterval(checkTickerHealth,tickerWatchIntervalMs);
@@ -72,12 +74,13 @@ export function createBitgetWebSocketSubscriptions({instruments,onCandle,onTicke
     const arg=message.arg||{},key=[arg.instType,arg.channel,arg.instId].join("|");
     if(expected.has(key))acknowledged.add(key);
     if(arg.channel==="ticker")emit("ticker-subscription-acknowledged",{contract:arg.instId});
-    if(acknowledged.size===expected.size){clearTimeout(ackTimer);ackTimer=null;emit("subscription-acknowledged",{count:acknowledged.size})}
+    if(acknowledged.size===expected.size){clearTimeout(ackTimer);ackTimer=null;emit("subscription-acknowledged",{count:acknowledged.size});if(ackResyncGeneration!==id){ackResyncGeneration=id;onResync("subscriptions-acknowledged");}}
     return;
    }
    if(message.event==="error"){
     emit("subscription-error",{code:message.code,message:message.msg,arg:message.arg});
-    if(message.arg?.channel==="ticker"&&message.arg?.instId)retryTicker(message.arg.instId,"ticker-subscription-error");
+    if(String(message.arg?.channel||"").startsWith("candle")){emit("candle-subscription-recovery",{reason:"subscription-error",arg:message.arg});socket?.close(4002,"candle subscription error");}
+    else if(message.arg?.channel==="ticker"&&message.arg?.instId)retryTicker(message.arg.instId,"ticker-subscription-error");
     return;
    }
    const arg=message.arg||{},channel=String(arg.channel||"");
