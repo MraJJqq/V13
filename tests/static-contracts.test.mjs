@@ -203,16 +203,15 @@ test("native Bitget WebSocket has ack, heartbeat, reconnect and planned rotation
  assert.ok(ws.includes('onResync("socket-closed")'));
  assert.ok(ws.includes('socket?.close(4003,"socket error")'));
 });
-test("card initial bulk ticker failure or partial data falls back to per-contract REST with bounded concurrency",()=>{
- const start=runtime.indexOf("async function refreshAllCardQuotes(){"),end=runtime.indexOf("\nfunction startMarketSubscriptions",start);
- const body=runtime.slice(start,end);
- assert.ok(body.includes("let missing=[...INSTRUMENTS]"));
- assert.ok(body.includes('if(row&&publishCardQuote(item.contract,row,"rest"))continue;'));
- assert.ok(body.includes("missing.push(item)"));
- assert.ok(body.includes("for(let i=0;i<missing.length;i+=3)"));
- assert.ok(body.includes("missing.slice(i,i+3).map(item=>refreshCardQuote(item))"));
+test("card REST initialization follows V14 full-universe ticker refresh rules",()=>{
+ assert.ok(runtime.includes('"/api/v2/mix/market/tickers?productType=USDT-FUTURES"'));
+ assert.ok(runtime.includes("const rows=new Map(json.data.map(row=>[String(row.symbol||\"\"),row]))"));
+ assert.ok(runtime.includes('for(const item of INSTRUMENTS)publishCardQuote(item.contract,rows.get(item.contract),"rest")'));
+ assert.ok(!runtime.includes("missing.slice(i,i+3)"));
+ assert.ok(!runtime.includes("cardQuoteRefreshPromise"));
+ assert.ok(!runtime.includes("startCardQuoteRefreshTimer"));
 });
-test("card prices use native ticker pushes with REST initialization and stale fallback",()=>{
+test("card prices use native ticker pushes, V14 REST refresh, and stale fallback",()=>{
  assert.ok(ws.includes('channel:"ticker"'));
  assert.ok(ws.includes('if(channel==="ticker")'));
  assert.ok(runtime.includes('onTicker:(contract,row)=>publishCardQuote(contract,row)'));
@@ -223,11 +222,12 @@ test("card prices use native ticker pushes with REST initialization and stale fa
  assert.ok(runtime.includes("cardWsTickerAt"));
  assert.ok(runtime.includes("Date.now()-(cardWsTickerAt.get(contract)||0)<15000"));
  assert.ok(runtime.includes('state.status==="ticker-stale"'));
- assert.ok(runtime.includes('300000'));
- assert.ok(runtime.includes('function startCardQuoteRefreshTimer()'));
- assert.ok(runtime.includes('cardQuoteRefreshPromise'));
+ assert.ok(runtime.includes("void refreshAllCardQuotes()"));
+ assert.ok(runtime.includes("void refreshAllCardQuotes();void controller.resumeMaintenance()"));
+ assert.ok(!runtime.includes("300000"));
+ assert.ok(!runtime.includes("restoreCardQuotesFromCache"));
+ assert.ok(!runtime.includes("writeCardQuoteCache"));
 });
-
 test("card ticker startup survives contract-list REST failure and falls back to configured contracts",()=>{
  assert.ok(runtime.includes("Contract-list validation unavailable"));
  assert.ok(runtime.includes("supported=INSTRUMENTS"));
@@ -318,11 +318,10 @@ test("Bitget card ticker normalization rejects invalid prices and normalizes mis
  assert.deepEqual(normalizeBitgetCardTicker("BTCUSDT",{lastPr:"100"}),{contract:"BTCUSDT",last:100,open:null});
  assert.equal(normalizeBitgetCardTicker("BTCUSDT",{lastPr:"0",open24h:"90"}),null);
 });
-test("card quote cache batches rapid updates into a single IndexedDB transaction",async()=>{
- const cache=await read("modules/card-quote-cache.js");
- assert.ok(cache.includes("pendingWrites = new Map()"));
- assert.ok(cache.includes("setTimeout(() => { flushTimer = null; void flushCardQuoteWrites(); }, 500)"));
- assert.ok(cache.includes("for (const item of batch) store.put(item.row)"));
+test("V13 card quote runtime no longer uses a separate IndexedDB cache",()=>{
+ assert.ok(!runtime.includes("card-quote-cache.js"));
+ assert.ok(!runtime.includes("readCardQuoteCache"));
+ assert.ok(!runtime.includes("writeCardQuoteCache"));
 });
 test("card updates clear a stale open price when the new ticker has no valid open value",async()=>{
  const cards=await read("cards/rolling-cards.js");
