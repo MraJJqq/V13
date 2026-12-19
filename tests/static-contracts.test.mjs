@@ -93,7 +93,7 @@ test("cache/time integrity requires internal continuity and latest closed candle
  assert.ok(controller.includes('complete:false,integrityPending:true'));
 });
 test("IndexedDB stores candles, metadata and separately cached EMA values",()=>{
- assert.ok(controller.includes('indexedDB.open("vegas-v13-bitget-cache",2)'));
+ assert.ok(controller.includes('indexedDB.open("vegas-v13-bitget-cache",3)'));
  assert.ok(controller.includes('createObjectStore("candles"'));
  assert.ok(controller.includes('createObjectStore("meta"'));
  assert.ok(controller.includes('createObjectStore("ema"'));
@@ -225,4 +225,34 @@ test("CI does not deploy automatically",async()=>{
  const workflow=await read(".github/workflows/ci.yml");
  assert.ok(workflow.includes("npm test"));
  assert.ok(!workflow.includes("pages-deploy")&&!workflow.includes("deploy-pages")&&!workflow.includes("gh-pages"));
+});
+
+test("Bitget candle subscription ACK failures force reconnect and resync after full acknowledgement",()=>{
+ assert.ok(ws.includes('socket?.close(4002,"candle subscription ack timeout")'));
+ assert.ok(ws.includes('socket?.close(4002,"candle subscription error")'));
+ assert.ok(ws.includes('onResync("subscriptions-acknowledged")'));
+});
+test("REST scheduler bounds requests and retries transient rate-limit/server failures",()=>{
+ assert.ok(controller.includes('15000ms'));
+ assert.ok(controller.includes('attempt<5'));
+ assert.ok(controller.includes('response.status===408||response.status===429||response.status>=500'));
+ assert.ok(controller.includes('response.headers.get("Retry-After")'));
+});
+test("failed backfills persist in IndexedDB and resume after page restoration",()=>{
+ assert.ok(controller.includes('createObjectStore("maintenance",{keyPath:"key"})'));
+ assert.ok(controller.includes("putMaintenanceTask(instrument,tf,attempt,nextAt)"));
+ assert.ok(controller.includes("readMaintenanceTasks()"));
+ assert.ok(controller.includes("resumeMaintenance:resumePendingRepairs"));
+ assert.ok(runtime.includes("controller.resumeMaintenance()"));
+ assert.ok(controller.includes("await deleteMaintenanceTask(key)"));
+});
+test("Logo prepared-image failure falls back to the normal asset loader",()=>{
+ const commit=logo.slice(logo.indexOf("function commitPrepared(requestId)"),logo.indexOf("function setSymbol(symbol)"));
+ assert.ok(commit.includes("apply(prepared.symbol)"));
+ assert.ok(commit.includes('brand.style.opacity="1"')||logo.includes('brand.style.opacity="1"'));
+});
+test("README documents the configured V13 native intervals",async()=>{
+ const readme=await read("README.md");
+ assert.ok(readme.includes("15m, 30m, 1H, 4H and D"));
+ assert.ok(!readme.includes("1H, 4H, 6H and 1D"));
 });
