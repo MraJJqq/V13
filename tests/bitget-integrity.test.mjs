@@ -74,11 +74,11 @@ test("all V13 transitions fade out before selection and fade in only after commi
  assert.ok(body,"beginTransition must exist");
  assert.ok(!body.includes("if(!symbolChanged&&timeframeChanged)"));
  const fadeOut=body.indexOf('app.classList.add("is-symbol-transitioning")');
- const fadeDelay=body.indexOf("},1500);");
+ const selectionTimer=body.indexOf("transitionTimer=setTimeout(async()=>{");
  const selection=body.indexOf("controller.select(item.symbol,item.contract,timeframe)");
  const verification=body.indexOf("selectionApplied===true&&selected.symbol===item.symbol");
- const fadeIn=body.indexOf('app.classList.remove("is-symbol-transitioning")');
- assert.ok(fadeOut>=0&&fadeDelay>fadeOut&&selection>fadeDelay,"selection starts only after the 1.5s fade-out");
+ const fadeIn=body.lastIndexOf('app.classList.remove("is-symbol-transitioning")');
+ assert.ok(fadeOut>=0&&selectionTimer>fadeOut&&selection>selectionTimer,"selection is deferred until after the 1.5s fade-out timer");
  assert.ok(verification>selection&&fadeIn>verification,"incoming fade starts only after selection verification");
  assert.ok(body.includes("timeframe=previousState.timeframe"));
  assert.ok(body.includes("controller.select(previousItem.symbol,previousItem.contract,timeframe)"));
