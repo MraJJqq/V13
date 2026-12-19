@@ -147,6 +147,8 @@ test("Bitget REST requests are prioritized and cache writes are coordinated acro
  assert.ok(controller.includes("async function withSeriesWriteLock(key,work)"));
  assert.ok(controller.includes('locks.request("vegas-v13-bitget-series:"+key'));
  assert.ok(controller.includes("return withSeriesWriteLock(key,async()=>"));
+ assert.ok(controller.includes("latestRows=getHotSeries(key)||await readSeries(key)"));
+ assert.ok(controller.includes("signature!==emaSourceSignature(closedRows(latestRows,tf,now))"));
 });
 test("REST and WebSocket writes are ordered by source timestamps",()=>{
  assert.ok(controller.includes("Number(old.sourceTime||0)<=sourceTime"));
