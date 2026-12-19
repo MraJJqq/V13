@@ -108,25 +108,17 @@ function beginTransition(target){
  const symbolChanged=next.symbolIndex!==logoIndex,timeframeChanged=next.timeframe!==timeframe;
  // Keep the outgoing K-line and EMA hidden until the target selection is committed.
  app.classList.add("is-symbol-transitioning");
- if(symbolChanged)sendLogoSymbol(next.symbolIndex);
  transitionTimer=setTimeout(async()=>{
   transitionTimer=null;
   if(destroyed||hidden()||run!==transitionRun)return;
-  logoIndex=next.symbolIndex;
-  if(timeframeChanged){
-   timeframe=next.timeframe;
-   try{localStorage.setItem(STORAGE,timeframe)}catch{}
-   if(!queuedTarget||queuedTarget.timeframe===timeframe)sendTimeframeState(timeframe);
-   sendLogoTimeframe(timeframe);
-  }
   const item=sessionQueue[logoIndex],previousItem=sessionQueue[previousState.symbolIndex];
   if(symbolChanged)drawingTools.setSymbol(item.symbol);
   let selectionApplied=false;
-  try{selectionApplied=await controller.select(item.symbol,item.contract,timeframe);}
+  try{selectionApplied=await controller.select(item.symbol,item.contract,next.timeframe);}
   catch(error){console.warn("[V13] viewport selection failed",error);}
   if(destroyed||hidden()||run!==transitionRun)return;
   const selected=controllerState();
-  const committed=selectionApplied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===timeframe;
+  const committed=selectionApplied===true&&selected.symbol===item.symbol&&selected.contract===item.contract&&selected.timeframe===next.timeframe;
   if(!committed){
    console.warn("[V13] viewport selection not committed; restoring the last committed state",{
     expected:{symbol:item.symbol,contract:item.contract,timeframe},
@@ -154,6 +146,14 @@ function beginTransition(target){
    else if(restoredOk&&!interactionLocks.size&&!userRotationPaused)scheduleSymbolRotation();
    return;
   }
+  // Commit all visible state only after the controller confirms the target K-line and EMA.
+  logoIndex=next.symbolIndex;
+  timeframe=next.timeframe;
+  try{localStorage.setItem(STORAGE,timeframe)}catch{}
+  if(timeframeChanged)sendTimeframeState(timeframe);
+  if(symbolChanged)sendLogoSymbol(logoIndex);
+  if(symbolChanged||timeframeChanged)sendLogoTimeframe(timeframe);
+  if(symbolChanged)drawingTools.setSymbol(item.symbol);
   // The target K-line and EMA are committed; only now begin the incoming fade.
   app.classList.remove("is-symbol-transitioning");
   transitionTimer=setTimeout(()=>{
