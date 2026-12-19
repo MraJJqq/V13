@@ -10,7 +10,7 @@ import { createKlineRotationPause } from "./kline-rotation-pause.js";
 const lifecycle=createLifecycleScope();
 const app=document.getElementById("app"),rollingFrame=document.getElementById("rolling-cards-frame"),logoFrame=document.getElementById("logo-frame"),timeframeFrame=document.getElementById("timeframe-frame"),klineHost=document.getElementById("kline-host");
 const STORAGE="vegas-v13-selected-timeframe",RANDOM_START="vegas-v13-last-random-start",TIMEFRAMES=["15m","30m","1H","4H","D"];
-let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[];
+let timeframe="4H",destroyed=false,logoIndex=0,rotationTimer=null,transitionTimer=null,interactionResumeTimer=null,userRotationPaused=true,transitionActive=false,activeTarget=null,queuedTarget=null,transitionRun=0,pageLifecycle=null,subscriptionManager=null,controller=null,activeUniverse=INSTRUMENTS,universeReady=false,controllerReady=false,pendingRealtime=[],cardQuoteRefreshPromise=null,cardQuoteInterval=null;
 const interactionLocks=new Set();
 let logoPrepareSequence=0;
 const logoPrepareWaiters=new Map();
@@ -62,40 +62,63 @@ function publishCardQuote(contract,row,source="ws"){
 }
 const cardQuoteRequests=new Set();
 async function refreshCardQuote(item){
- if(!item||hidden()||cardQuoteRequests.has(item.contract))return;
+ if(!item||hidden()||cardQuoteRequests.has(item.contract))return false;
  cardQuoteRequests.add(item.contract);
+ let lastError=null;
  try{
-  const url=apiBase+"/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol="+encodeURIComponent(item.contract);
-  const response=await fetch(url,{cache:"no-store",headers:{Accept:"application/json"}});
-  if(!response.ok)throw new Error("Bitget ticker HTTP "+response.status);
-  const json=await response.json();if(json.code!=="00000")throw new Error("Bitget ticker response "+json.code);
-  const row=Array.isArray(json.data)?json.data[0]:json.data;
-  if(!publishCardQuote(item.contract,row,"rest"))throw new Error("Bitget ticker payload invalid");
- }catch(error){console.warn("[V13 card REST fallback]",item.contract,String(error))}
- finally{cardQuoteRequests.delete(item.contract)}
+  for(let attempt=0;attempt<3;attempt++){
+   if(hidden())return false;
+   try{
+    const url=apiBase+"/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol="+encodeURIComponent(item.contract);
+    const response=await fetch(url,{cache:"no-store",headers:{Accept:"application/json"}});
+    if(!response.ok)throw new Error("Bitget ticker HTTP "+response.status);
+    const json=await response.json();if(json.code!=="00000")throw new Error("Bitget ticker response "+json.code);
+    const row=Array.isArray(json.data)?json.data[0]:json.data;
+    if(!row||!(Number(row.lastPr)>0))throw new Error("Bitget ticker payload invalid");
+    if(publishCardQuote(item.contract,row,"rest"))return true;
+    if(Date.now()-(cardWsTickerAt.get(item.contract)||0)<15000)return true;
+    throw new Error("Bitget ticker payload rejected");
+   }catch(error){
+    lastError=error;
+    if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt)));
+   }
+  }
+  console.warn("[V13 card REST fallback exhausted]",item.contract,String(lastError));
+  return false;
+ }finally{cardQuoteRequests.delete(item.contract)}
 }
 async function refreshAllCardQuotes(){
- if(hidden())return;
- let missing=[...INSTRUMENTS];
- try{
-  const response=await fetch(apiBase+"/api/v2/mix/market/tickers?productType=USDT-FUTURES",{cache:"no-store",headers:{Accept:"application/json"}});
-  if(!response.ok)throw new Error("Bitget tickers HTTP "+response.status);
-  const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
-  const rows=new Map(json.data.map(row=>[row.symbol,row]));
-  missing=[];
-  for(const item of INSTRUMENTS){
-   const row=rows.get(item.contract);
-   if(row&&publishCardQuote(item.contract,row,"rest"))continue;
-   missing.push(item);
+ if(hidden())return false;
+ if(cardQuoteRefreshPromise)return cardQuoteRefreshPromise;
+ cardQuoteRefreshPromise=(async()=>{
+  let missing=[...INSTRUMENTS];
+  try{
+   const response=await fetch(apiBase+"/api/v2/mix/market/tickers?productType=USDT-FUTURES",{cache:"no-store",headers:{Accept:"application/json"}});
+   if(!response.ok)throw new Error("Bitget tickers HTTP "+response.status);
+   const json=await response.json();if(json.code!=="00000"||!Array.isArray(json.data))throw new Error("Bitget tickers response invalid");
+   const rows=new Map(json.data.map(row=>[row.symbol,row]));
+   missing=[];
+   for(const item of INSTRUMENTS){
+    const row=rows.get(item.contract);
+    if(row&&publishCardQuote(item.contract,row,"rest"))continue;
+    if(Date.now()-(cardWsTickerAt.get(item.contract)||0)<15000)continue;
+    missing.push(item);
+   }
+  }catch(error){
+   console.warn("[V13 card batch REST]",String(error));
   }
- }catch(error){
-  console.warn("[V13 card initial REST]",String(error));
- }
- // Recover missing symbols individually, with bounded concurrency, instead of leaving blank cards.
- for(let i=0;i<missing.length;i+=3){
-  if(hidden())return;
-  await Promise.all(missing.slice(i,i+3).map(item=>refreshCardQuote(item)));
- }
+  // Match the backup's full-universe refresh, and recover any missing symbol individually.
+  for(let i=0;i<missing.length;i+=3){
+   if(hidden())return false;
+   await Promise.all(missing.slice(i,i+3).map(item=>refreshCardQuote(item)));
+  }
+  return true;
+ })().finally(()=>{cardQuoteRefreshPromise=null});
+ return cardQuoteRefreshPromise;
+}
+function startCardQuoteRefreshTimer(){
+ if(cardQuoteInterval||destroyed)return;
+ cardQuoteInterval=lifecycle.interval(()=>{if(!hidden())void refreshAllCardQuotes()},300000);
 }
 function startMarketSubscriptions(instruments=activeUniverse){
  if(subscriptionManager)return;
@@ -214,7 +237,7 @@ function stopSymbolRotation(){transitionRun++;clearRotationTimers();transitionAc
 function initializeCards(){if(typeof window.setCardOrder!=="function")return false;const ok=window.setCardOrder(sessionQueue.map(x=>x.symbol));if(ok){rollingFrame?.classList.add("is-ready");}return ok;}
 if(!initializeCards()&&document.readyState!=="complete")lifecycle.listen(window,"load",initializeCards,{once:true});
 function suspendRuntime(){if(destroyed)return;subscriptionManager?.suspend();drawingTools.cancelInteractions();interactionLocks.clear();if(interactionResumeTimer!==null){clearTimeout(interactionResumeTimer);interactionResumeTimer=null;}document.documentElement.classList.add("vegas-page-hidden");stopSymbolRotation();}
-async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();void controller.resumeMaintenance().catch(error=>console.warn("[V13 Bitget maintenance resume]",error));void controller.resyncLatest().catch(error=>console.warn("[V13 Bitget resume resync]",error));refreshDrawingLayout();startSymbolRotation();}
+async function resumeRuntime(){if(destroyed||hidden()||!universeReady)return;document.documentElement.classList.remove("vegas-page-hidden");if(drawingTools.enabled)setInteractionLock("drawing-tools",true);if(!controllerState().contract)await selectSymbol(sessionQueue[logoIndex].symbol);subscriptionManager?.resume();subscriptionManager?.start();void refreshAllCardQuotes();void controller.resumeMaintenance().catch(error=>console.warn("[V13 Bitget maintenance resume]",error));void controller.resyncLatest().catch(error=>console.warn("[V13 Bitget resume resync]",error));refreshDrawingLayout();startSymbolRotation();}
 function teardown(){if(destroyed)return;destroyed=true;for(const waiter of logoPrepareWaiters.values()){clearTimeout(waiter.timeout);waiter.resolve(false)}logoPrepareWaiters.clear();drawingTools.destroy();if(interactionResumeTimer!==null)clearTimeout(interactionResumeTimer);interactionLocks.clear();pageLifecycle?.destroy();subscriptionManager?.destroy();controller?.destroy();stopSymbolRotation();rotationPause.destroy();view.destroy();lifecycle.destroy();}
 pageLifecycle=createPageLifecycle({documentRef:document,windowRef:window,onSuspend:suspendRuntime,onResume:resumeRuntime,onPageHideFinal:teardown});
 document.documentElement.classList.toggle("vegas-page-hidden",hidden());
@@ -261,6 +284,7 @@ async function boot(){
   }
   activeUniverse=supported;universeReady=true;
   startMarketSubscriptions(activeUniverse);
+  startCardQuoteRefreshTimer();
   const selectedIndex=sessionQueue.findIndex(item=>item.contract===controllerState().contract&&supported.some(x=>x.contract===item.contract));
   const initial=selectedIndex>=0?selectedIndex:sessionQueue.findIndex(item=>supported.some(x=>x.contract===item.contract));
   if(initial>=0){logoIndex=initial;const item=sessionQueue[initial];if(controllerState().contract!==item.contract){drawingTools.setSymbol(item.symbol);if(!hidden())await selectSymbol(item.symbol);}}
@@ -269,6 +293,7 @@ async function boot(){
  }catch(error){
   activeUniverse=INSTRUMENTS;
   startMarketSubscriptions(activeUniverse);
+  startCardQuoteRefreshTimer();
   universeReady=true;console.error("[V13 boot]",error);console.warn("V13 Bitget contract validation or startup failed; cached K-lines remain available.");
   if(!hidden()){startSymbolRotation();}
  }
