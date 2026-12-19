@@ -73,7 +73,7 @@ test("card WebSocket subscriptions start only after exchange contract validation
  assert.ok(runtime.includes("function startMarketSubscriptions(instruments=activeUniverse)"));
  const start=runtime.indexOf("function startMarketSubscriptions("),end=runtime.indexOf("\nfunction clearRotationTimers",start);
  assert.ok(runtime.slice(start,end).includes("instruments,"));
- assert.ok(boot.includes("void refreshAllCardQuotes();"));
+ assert.ok(runtime.slice(start,end).includes("void refreshAllCardQuotes();"));
 });
 
 test("V13 restores the V11 modular UI shell",async()=>{
