@@ -62,8 +62,10 @@ function publishCardQuote(contract,row,source="ws"){
  window.updateQuotes([[item.index,quote.last,quote.open]]);
  return true;
 }
+const cardQuoteRequests=new Set();
 async function refreshCardQuote(item){
- if(!item||hidden())return false;
+ if(!item||hidden()||cardQuoteRequests.has(item.symbol))return false;
+ cardQuoteRequests.add(item.symbol);
  try{
   const response=await fetch(apiBase+"/api/v2/mix/market/tickers?productType=USDT-FUTURES",{cache:"no-store",headers:{Accept:"application/json"}});
   if(!response.ok)throw new Error("Bitget ticker HTTP "+response.status);
@@ -71,6 +73,7 @@ async function refreshCardQuote(item){
   const row=json.data.find(value=>String(value.symbol||"")===item.contract);
   return publishCardQuote(item.contract,row,"rest");
  }catch(error){console.warn("[V13 Bitget card REST fallback]",item.contract,String(error));return false}
+ finally{cardQuoteRequests.delete(item.symbol)}
 }
 async function refreshAllCardQuotes(){
  if(hidden())return false;
